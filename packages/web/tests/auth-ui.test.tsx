@@ -7,7 +7,7 @@ import LoginPage from '../src/app/(auth)/login/page';
 import { request, tryRefresh } from '../src/hooks/useApi';
 
 const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
-vi.mock('next/navigation', () => ({ useRouter: () => navigation }));
+vi.mock('next/navigation', () => ({ useRouter: () => navigation, usePathname: () => '/login' }));
 vi.mock('framer-motion', () => ({ m: {
   div: ({ children, ...props }: { children: ReactNode }) => <div>{children}</div>,
   h1: ({ children }: { children: ReactNode }) => <h1>{children}</h1>,

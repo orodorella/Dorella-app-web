@@ -4,7 +4,8 @@ import { createContext, useContext, useReducer, useEffect, useState, useCallback
 import { type MappedUser } from '@/lib/api-client';
 import { TIERS } from '@/lib/tiers';
 import { authApi, onSessionInvalid, tryRefresh } from '@/hooks/useApi';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
+import { isPublicSeoPath } from '@/lib/public-routes';
 
 interface AuthState {
   user: MappedUser | null;
@@ -59,6 +60,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [sessionError, setSessionError] = useState('');
   const clearSessionError = useCallback(() => setSessionError(''), []);
   const router = useRouter();
+  const pathname = usePathname();
 
   useEffect(() => onSessionInvalid((wasAuthenticated) => {
     dispatch({ type: 'LOGOUT' });
@@ -130,7 +132,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const tier = state.user?.tier || 'detal';
   const tierInfo = TIERS[tier] || TIERS.detal;
 
-  if (restoring) return null;
+  // Las páginas públicas indexables se renderizan en el servidor con la sesión aún sin restaurar (usuario nulo): así el HTML
+  // llega completo a buscadores y rastreadores sin JavaScript. Las demás rutas siguen esperando a restaurar la sesión.
+  if (restoring && !isPublicSeoPath(pathname)) return null;
 
   return (
     <AuthContext.Provider value={{

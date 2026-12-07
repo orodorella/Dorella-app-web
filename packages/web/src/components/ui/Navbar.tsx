@@ -8,6 +8,7 @@ import { ShoppingBag, LogIn, LogOut, Menu, X } from 'lucide-react';
 import { m, AnimatePresence } from 'framer-motion';
 import { useAuth } from '@/context/AuthProvider';
 import { useCart } from '@/context/CartProvider';
+import { canUseCatalogs } from '@/lib/catalog-access';
 
 export default function Navbar() {
   const { user, logout } = useAuth();
@@ -22,17 +23,18 @@ export default function Navbar() {
     { href: '/', label: 'Inicio' },
     { href: '/catalogo', label: 'Catálogo' },
     { href: '/academia', label: 'Academia' },
+    { href: '/blog', label: 'Blog' },
     { href: 'https://herramientas.dorellajoyeria.com', label: 'Herramientas', externo: true },
     ...(user
       ? [
           { href: '/mis-pedidos', label: 'Mis Pedidos' },
-          { href: '/mis-catalogos', label: 'Mis Catálogos' },
+          ...(canUseCatalogs(user) ? [{ href: '/mis-catalogos', label: 'Mis Catálogos' }] : []),
           ...(isStaffRole(user.role) ? [{ href: adminHome(user.role), label: user.role === 'admin' ? 'Admin' : 'Panel' }] : []),
         ]
       : []),
   ];
 
-  const isActive = (href: string) => pathname === href;
+  const isActive = (href: string) => (href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`));
 
   async function handleLogout() {
     await logout();

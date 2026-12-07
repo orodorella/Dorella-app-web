@@ -1,4 +1,4 @@
-import { BarChart3, Boxes, Coins, GraduationCap, Landmark, LineChart, Package, Percent, Receipt, ShoppingBag, Tag, TrendingUp, Users, type LucideIcon } from 'lucide-react';
+import { BarChart3, Boxes, Hammer, Newspaper, Coins, FileText, GraduationCap, Landmark, LineChart, Package, Percent, Receipt, ShoppingBag, Tag, TrendingUp, Users, type LucideIcon } from 'lucide-react';
 import { canAccessAdminPath } from '@/lib/admin-access';
 
 export interface AdminNavItem { href: string; icon: LucideIcon; label: string }
@@ -21,6 +21,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
       { href: '/admin/categorias', icon: Tag, label: 'Categorías' },
       { href: '/admin/costos', icon: Coins, label: 'Costos' },
       { href: '/admin/inventario-costos', icon: Boxes, label: 'Compras e inventario' },
+      { href: '/admin/ensamblados', icon: Hammer, label: 'Productos ensamblados' },
     ],
   },
   {
@@ -40,7 +41,11 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
   },
   {
     title: 'Contenido',
-    items: [{ href: '/admin/academia', icon: GraduationCap, label: 'Academia' }],
+    items: [
+      { href: '/admin/academia', icon: GraduationCap, label: 'Academia' },
+      { href: '/admin/catalogos', icon: FileText, label: 'Catálogos' },
+      { href: '/admin/blog', icon: Newspaper, label: 'Blog' },
+    ],
   },
 ];
 

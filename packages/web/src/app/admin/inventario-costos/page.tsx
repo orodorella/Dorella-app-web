@@ -41,7 +41,7 @@ const RULES = [
   'Los gastos adicionales de una compra (flete…) se reparten entre sus unidades y forman parte de su costo; no los registres también como gasto operativo.',
   'El periodo solo afecta «Compras del periodo»; el inventario valorizado es a hoy.',
 ];
-const MOV_LABELS: Record<string, string> = { compra: 'Compra', valoracion_inicial: 'Valoración inicial', venta: 'Venta', devolucion: 'Devolución', ajuste: 'Ajuste' };
+const MOV_LABELS: Record<string, string> = { compra: 'Compra', valoracion_inicial: 'Valoración inicial', venta: 'Venta', devolucion: 'Devolución', ajuste: 'Ajuste', ensamble_salida: 'Consumo en ensamble', ensamble_entrada: 'Ensamble (entrada)', ensamble_reversion: 'Reversión de ensamble' };
 const TIPOS: Array<{ id: Tipo; label: string; help: string }> = [
   { id: 'compra', label: 'Compra (suma stock)', help: 'Mercancía nueva que llegó: suma las unidades al stock y crea un lote con su costo.' },
   { id: 'valoracion_inicial', label: 'Valoración inicial (no suma stock)', help: 'Pone costo a unidades que ya estaban en stock sin costo. No cambia el stock.' },
@@ -285,7 +285,7 @@ export default function InventarioCostosPage() {
               <table className="w-full min-w-[520px] text-sm tabular-nums">
                 <thead className="text-xs text-stone-600"><tr><th className="py-1 text-left">Fecha</th><th className="text-left">Proveedor / ref.</th><th className="text-right">Compra</th><th className="text-right">Restante</th><th className="text-right">Costo efectivo</th></tr></thead>
                 <tbody>{history.data.lotes.map((l) => (
-                  <tr key={l.id} className="border-t border-stone-100"><td className="py-1.5">{formatDate(l.fechaCompra)}{l.tipo === 'valoracion_inicial' ? ' (inicial)' : ''}</td><td>{[l.proveedor, l.referencia].filter(Boolean).join(' · ') || '—'}</td><td className="text-right">{formatInt(l.cantidad)}</td><td className="text-right">{formatInt(l.cantidadRestante)}</td><td className="text-right">{formatMoney(l.costoEfectivo)}</td></tr>
+                  <tr key={l.id} className="border-t border-stone-100"><td className="py-1.5">{formatDate(l.fechaCompra)}{l.tipo === 'valoracion_inicial' ? ' (inicial)' : l.tipo === 'ensamble' ? ' (ensamble)' : ''}</td><td>{[l.proveedor, l.referencia].filter(Boolean).join(' · ') || '—'}</td><td className="text-right">{formatInt(l.cantidad)}</td><td className="text-right">{formatInt(l.cantidadRestante)}</td><td className="text-right">{formatMoney(l.costoEfectivo)}</td></tr>
                 ))}</tbody>
               </table>
             </div>

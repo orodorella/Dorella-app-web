@@ -1,12 +1,11 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { request } from '@/hooks/useApi';
+import { request, ApiError } from '@/hooks/useApi';
 import { useAuth } from '@/context/AuthProvider';
-import { useToast } from '@/context/ToastProvider';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, Play, CheckCircle, Lock, Loader2, GraduationCap, ArrowRight } from 'lucide-react';
+import { ArrowLeft, Play, CheckCircle, Lock, Loader2, GraduationCap, ArrowRight, LogIn } from 'lucide-react';
 import { m } from 'framer-motion';
 import { canAccessCourse } from '@/lib/academy-access';
 
@@ -62,32 +61,39 @@ function formatDuration(seconds: number): string {
 }
 
 export default function AcademyCoursePage() {
-  const { showToast } = useToast();
   const { user } = useAuth();
   const params = useParams();
   const slug = params.slug as string;
 
   const [course, setCourse] = useState<Course | null>(null);
   const [loading, setLoading] = useState(true);
+  const [needsLogin, setNeedsLogin] = useState(false);
+  const [loadError, setLoadError] = useState(false);
   const [activeVideo, setActiveVideo] = useState<Video | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
+    setNeedsLogin(false);
+    setLoadError(false);
     try {
-      const res = await request('GET', `/api/academy/courses/${slug}`);
+      const res = await request('GET', `/api/academy/courses/${encodeURIComponent(slug)}`);
       if (res.success) {
         setCourse(res.data);
         const firstVideo = res.data.hasAccess
           ? res.data.modules?.flatMap((module: Module) => module.videos).find((video: Video) => video.isFreePreview || res.data.hasAccess)
           : null;
         if (firstVideo) setActiveVideo(firstVideo);
+      } else if (res.error?.code !== 'NOT_FOUND') {
+        setLoadError(true);
       }
     } catch (e) {
-      showToast((e as Error).message, 'error');
+      // Sin sesión (o sesión vencida): se invita a iniciar sesión, no se dice "no encontrado".
+      if (e instanceof ApiError && (e.code === 'UNAUTHENTICATED' || e.code === 'SESSION_EXPIRED')) setNeedsLogin(true);
+      else setLoadError(true);
     } finally {
       setLoading(false);
     }
-  }, [slug, showToast]);
+  }, [slug]);
 
   useEffect(() => {
     load();
@@ -101,8 +107,8 @@ export default function AcademyCoursePage() {
 
   async function markWatched(videoId: string) {
     try {
-      await request('PUT', `/api/academy/videos/${videoId}/progress`);
-      if (course) {
+      const res = await request('PUT', `/api/academy/videos/${videoId}/progress`);
+      if (res?.success && course) {
         setCourse({
           ...course,
           watchedCount: course.watchedCount + 1,
@@ -121,6 +127,50 @@ export default function AcademyCoursePage() {
     return (
       <div className="mx-auto flex max-w-[1200px] justify-center px-6 py-20">
         <Loader2 className="animate-spin text-wine" size={24} />
+      </div>
+    );
+  }
+
+  if (needsLogin) {
+    const from = encodeURIComponent(`/academia/${slug}`);
+    return (
+      <div className="mx-auto max-w-[1200px] px-6 py-20 text-center">
+        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-wine/10 text-wine">
+          <Lock size={19} />
+        </div>
+        <h1 className="text-2xl text-stone-800" style={{ fontFamily: 'var(--font-serif)' }}>
+          Inicia sesión para ver este curso
+        </h1>
+        <p className="mx-auto mt-3 max-w-md text-sm font-light leading-relaxed text-stone-500">
+          Los cursos de Academia D&apos;orella son para clientes con cuenta Por Mayor o Gran Mayor.
+        </p>
+        <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
+          <Link
+            href={`/login?from=${from}`}
+            className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full bg-wine px-6 py-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-white transition-colors hover:bg-wine-light"
+          >
+            <LogIn size={15} /> Iniciar sesión
+          </Link>
+          <Link href="/academia" className="text-sm text-wine transition-colors hover:text-wine-light">
+            Volver a Academia
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="mx-auto max-w-[1200px] px-6 py-20 text-center">
+        <p className="text-lg text-stone-500" style={{ fontFamily: 'var(--font-serif)' }}>
+          No pudimos cargar el curso
+        </p>
+        <button onClick={load} className="mt-4 cursor-pointer text-sm text-wine transition-colors hover:text-wine-light">
+          Reintentar
+        </button>
+        <div className="mt-2">
+          <Link href="/academia" className="text-sm text-stone-400 transition-colors hover:text-wine">Volver a Academia</Link>
+        </div>
       </div>
     );
   }
@@ -176,11 +226,11 @@ export default function AcademyCoursePage() {
                 {course.title}
               </h1>
               <div className="flex items-center gap-4 text-[11px] font-light text-stone-400">
-                <span>{course.modules.length} modulos</span>
-                <span className="h-3 w-px bg-stone-200" />
-                <span>{course.totalVideos} videos</span>
                 {course.hasAccess && (
                   <>
+                    <span>{course.modules.length} modulos</span>
+                    <span className="h-3 w-px bg-stone-200" />
+                    <span>{course.totalVideos} videos</span>
                     <span className="h-3 w-px bg-stone-200" />
                     <span className="font-medium text-wine">
                       {course.watchedCount}/{course.totalVideos} completados
@@ -204,7 +254,7 @@ export default function AcademyCoursePage() {
 
       <section className="bg-ivory">
         <div className="mx-auto max-w-[1200px] px-6 py-10 sm:py-14">
-          <div className={`grid gap-8 ${hasRealAccess ? 'lg:grid-cols-[1fr,380px]' : ''}`}>
+          <div className={`grid gap-8 ${hasRealAccess ? 'lg:grid-cols-[1fr_380px]' : ''}`}>
             <div>
               {hasRealAccess && activeVideo && canWatchVideo(activeVideo) && youtubeId ? (
                 <div className="mb-5 aspect-video overflow-hidden rounded-xl bg-black shadow-lg">

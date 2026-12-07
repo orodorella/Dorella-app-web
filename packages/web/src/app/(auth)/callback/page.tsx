@@ -1,6 +1,6 @@
 'use client';
 
-import { adminHome } from '@/lib/admin-access';
+import { consumeReturnTo, postLoginPath } from '@/lib/post-login';
 import { useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
@@ -50,7 +50,7 @@ export default function AuthCallbackPage() {
         });
 
         showToast(`Bienvenido, ${user.nombre}`);
-        router.replace(adminHome(user.role));
+        router.replace(postLoginPath(user.role, consumeReturnTo()));
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Error al iniciar sesión con Google';
         showToast(message, 'error');
