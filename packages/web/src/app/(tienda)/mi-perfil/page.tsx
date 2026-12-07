@@ -22,6 +22,7 @@ import {
 import { ColombiaLocationFields } from '@/components/shared/ColombiaLocationFields';
 import { useAuth } from '@/context/AuthProvider';
 import { authApi } from '@/hooks/useApi';
+import { buildProfilePayload, emailChangeMode, sameEmail, savedMessage } from '@/lib/email-change';
 import { useToast } from '@/context/ToastProvider';
 
 const reveal = {
@@ -61,6 +62,9 @@ export default function MiPerfilPage() {
 
   const isEmailProvider = !user.provider || user.provider === 'email';
   const isEditing = editingSection === 'datos';
+  // Qué ofrecer y qué prometer depende de la API que responde (ver lib/email-change.ts).
+  const emailMode = emailChangeMode(user.verificationAvailable);
+  const emailEdited = isEditing && !sameEmail(editForm.email, user.email);
 
   const tierBadgeClass = tier === 'granmayorista'
     ? 'border-gold/20 bg-gold/10 text-gold'
@@ -92,12 +96,9 @@ export default function MiPerfilPage() {
     setSaving(true);
 
     try {
-      const { passwordActual, ...rest } = editForm;
-      const emailChanged = (rest.email || '').trim().toLowerCase() !== (user?.email || '').toLowerCase();
-      const saved = await updateProfile(emailChanged && passwordActual ? { ...rest, passwordActual } : rest);
-      showToast(saved.pendingEmail
-        ? `Te enviamos un correo a ${saved.pendingEmail} para confirmar el cambio. Tu correo actual sigue igual hasta entonces; al confirmarlo cerraremos todas las sesiones abiertas y tendrás que iniciar sesión de nuevo.`
-        : 'Perfil actualizado');
+      const payload = buildProfilePayload(emailMode, editForm, user?.email || '');
+      const saved = await updateProfile(payload);
+      showToast(savedMessage(emailMode, saved.pendingEmail, payload.email !== undefined && !sameEmail(payload.email, user?.email), payload.email));
       setEditingSection(null);
     } catch (error) {
       showToast((error as Error).message, 'error');
@@ -243,7 +244,9 @@ export default function MiPerfilPage() {
                     <input
                       type={field.type}
                       value={editForm[field.key] || ''}
-                      onChange={(event) => setEditForm({ ...editForm, [field.key]: event.target.value })}
+                      readOnly={field.key === 'email' && emailMode === 'unavailable'}
+                      aria-readonly={field.key === 'email' && emailMode === 'unavailable' ? true : undefined}
+                      onChange={(event) => { if (field.key === 'email' && emailMode === 'unavailable') return; setEditForm({ ...editForm, [field.key]: event.target.value }); }}
                       className="w-full rounded-lg border border-stone-200 px-3 py-2 text-[15px] text-stone-700 transition-all focus:border-wine/30 focus:outline-none focus:ring-1 focus:ring-wine/10"
                     />
                   ) : (
@@ -252,7 +255,19 @@ export default function MiPerfilPage() {
                 </div>
               ))}
 
-              {isEditing && (editForm.email || '').trim().toLowerCase() !== (user.email || '').toLowerCase() && (
+              {isEditing && emailMode === 'unavailable' && (
+                <p className="text-[11px] text-stone-400 sm:col-span-2">
+                  Por seguridad, el cambio de correo no está disponible por ahora. Escríbenos y lo hacemos contigo.
+                </p>
+              )}
+
+              {emailEdited && emailMode === 'immediate' && (
+                <p className="text-[11px] text-stone-400 sm:col-span-2">
+                  El correo se cambiará de inmediato. Desde ese momento inicia sesión con el correo nuevo.
+                </p>
+              )}
+
+              {emailEdited && emailMode === 'pending' && (
                 <div className="sm:col-span-2">
                   <p className="mb-1.5 flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-[0.18em] text-stone-400">
                     <Lock size={11} className="text-stone-300" />
