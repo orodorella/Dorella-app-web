@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { proxyHeaders } from '@/lib/proxy-headers';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
@@ -7,7 +8,7 @@ export async function POST(request: Request) {
 
   const apiRes = await fetch(`${API_URL}/api/auth/reset-password`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { ...proxyHeaders(request), 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
 

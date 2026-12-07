@@ -20,7 +20,7 @@ async function login() {
 }
 
 describe('authentication HTTP client', () => {
-  it.each(['login', 'register', 'refresh', 'forgot-password', 'reset-password', 'oauth/google'])(
+  it.each(['login', 'register', 'refresh', 'forgot-password', 'reset-password', 'oauth/google', 'verify-email', 'verify-email/info'])(
     'does not refresh a 401 from %s', async (endpoint) => {
       fetchMock.mockResolvedValue(unauthorized());
       await client.request('POST', `/api/auth/${endpoint}`);
@@ -167,5 +167,29 @@ describe('authentication HTTP client', () => {
     await expect(client.authApi.oauthGoogle({ access_token: 'bad', email: user.email, nombre: 'Ana' }))
       .rejects.toMatchObject({ code: 'INVALID_OAUTH_TOKEN' });
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  describe('verificación de correo', () => {
+    it('verifyEmail envía la elección y conserva el código de error', async () => {
+      fetchMock.mockResolvedValueOnce(Response.json({ success: true, data: { kind: 'verified', mode: 'new_password' } }));
+      await expect(client.authApi.verifyEmail({ token: 't', mode: 'new_password', newPassword: 'Clave-Nueva-1!' })).resolves.toMatchObject({ kind: 'verified' });
+      expect(JSON.parse(String(fetchMock.mock.calls[0]![1]!.body))).toEqual({ token: 't', mode: 'new_password', newPassword: 'Clave-Nueva-1!' });
+      fetchMock.mockResolvedValueOnce(Response.json({ success: false, error: { code: 'WRONG_PASSWORD', message: 'La contraseña no es correcta.' } }, { status: 400 }));
+      await expect(client.authApi.verifyEmail({ token: 't', mode: 'keep_password', password: 'x' })).rejects.toMatchObject({ code: 'WRONG_PASSWORD' });
+    });
+
+    it('inspectVerification lee qué pide el enlace', async () => {
+      fetchMock.mockResolvedValueOnce(Response.json({ success: true, data: { purpose: 'verify', email: 'a***@x.com', newEmail: null, hasPassword: true, alreadyVerified: false } }));
+      await expect(client.authApi.inspectVerification('t')).resolves.toMatchObject({ purpose: 'verify', hasPassword: true });
+    });
+
+    it('updateProfile expone el cambio de correo pendiente y mapea emailVerified (con la API actual queda indefinido)', async () => {
+      fetchMock.mockResolvedValueOnce(Response.json({ success: true, data: { ...user, emailVerified: false, pendingEmail: 'nuevo@example.com' } }));
+      await expect(client.authApi.updateProfile({ nombre: 'Ana' })).resolves.toMatchObject({ pendingEmail: 'nuevo@example.com', emailVerified: false });
+      fetchMock.mockResolvedValueOnce(Response.json({ success: true, data: user }));
+      const legacy = await client.authApi.updateProfile({ nombre: 'Ana' });
+      expect(legacy.emailVerified).toBeUndefined();
+      expect(legacy.pendingEmail).toBeUndefined();
+    });
   });
 });

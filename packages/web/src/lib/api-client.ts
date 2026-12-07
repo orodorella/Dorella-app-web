@@ -47,6 +47,12 @@ export interface MappedUser {
   empresa: string;
   role: string;
   provider: string;
+  /** Solo lo envía la API con verificación de correo; `undefined` = no se sabe. */
+  emailVerified?: boolean;
+  /** La API tiene activos los enlaces de verificación (si no, no se ofrece reenviarlos). */
+  verificationAvailable?: boolean;
+  /** Cambio de correo pendiente de confirmar (respuesta de guardar el perfil). */
+  pendingEmail?: string;
 }
 
 interface ApiUser {
@@ -57,6 +63,8 @@ interface ApiUser {
   tier: string;
   role: string;
   provider?: string;
+  emailVerified?: boolean;
+  verificationAvailable?: boolean;
   direccion?: string | null;
   telefono?: string | null;
   ciudad?: string | null;
@@ -85,6 +93,8 @@ export function mapUserFromApi(apiUser: ApiUser): MappedUser {
     empresa: apiUser.empresa || '',
     role: apiUser.role,
     provider: apiUser.provider || 'email',
+    emailVerified: apiUser.emailVerified,
+    verificationAvailable: apiUser.verificationAvailable,
   };
 }
 

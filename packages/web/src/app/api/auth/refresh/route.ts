@@ -1,4 +1,5 @@
 import { clearAuthCookies, setAuthCookies } from '@/lib/auth-cookies';
+import { proxyHeaders } from '@/lib/proxy-headers';
 import { NextResponse } from 'next/server';
 import { POST as logout } from '../logout/route';
 
@@ -16,7 +17,7 @@ export async function POST(request: Request) {
 
   const apiRes = await fetch(`${API_URL}/api/auth/refresh`, {
     method: 'POST',
-    headers: {
+    headers: { ...proxyHeaders(request),
       'Content-Type': 'application/json',
       'Cookie': `refreshToken=${refreshToken}`,
     },

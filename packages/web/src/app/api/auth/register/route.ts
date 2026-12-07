@@ -1,4 +1,5 @@
 import { setAuthCookies } from '@/lib/auth-cookies';
+import { proxyHeaders } from '@/lib/proxy-headers';
 import { NextResponse } from 'next/server';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
@@ -8,7 +9,7 @@ export async function POST(request: Request) {
 
   const apiRes = await fetch(`${API_URL}/api/auth/register`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { ...proxyHeaders(request), 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
 
