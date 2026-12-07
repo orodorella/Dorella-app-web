@@ -22,6 +22,8 @@ export const UpdateProfileSchema = z.object({
   departamento: z.string().max(100).optional(),
   ciudad: z.string().max(100).optional(),
   direccion: z.string().max(500).optional(),
+  // Solo para cambiar el correo: confirma que quien pide el cambio conoce la contraseña.
+  passwordActual: z.string().max(128).optional(),
 }).refine((data) => Object.values(data).some((value) => value !== undefined), {
   message: 'Al menos un campo debe ser enviado',
 });
@@ -39,6 +41,24 @@ export const ResetPasswordSchema = z.object({
   token: z.string().min(1, 'El token es requerido'),
   password: z.string().min(8, 'La nueva contraseña debe tener al menos 8 caracteres').max(128),
 });
+
+// `email` y `nombre` son opcionales y compatibles con el cliente web actual.
+// El correo que vale es el de la identidad verificada, no el del cuerpo.
+export const GoogleOAuthSchema = z.object({
+  access_token: z.string().min(1).max(16384),
+  email: z.string().max(255).optional(),
+  nombre: z.string().max(255).optional(),
+});
+
+// El enlace se consume solo por POST y exige una elección explícita (ver email-verification.service).
+export const VerifyEmailSchema = z.object({
+  token: z.string().min(1).max(256),
+  mode: z.enum(['keep_password', 'new_password', 'google_only']).optional(),
+  password: z.string().max(128).optional(),
+  newPassword: z.string().min(8, 'La nueva contraseña debe tener al menos 8 caracteres').max(128).optional(),
+});
+
+export const InspectTokenSchema = z.object({ token: z.string().min(1).max(256) });
 
 export type RegisterInput = z.infer<typeof RegisterSchema>;
 export type LoginInput = z.infer<typeof LoginSchema>;

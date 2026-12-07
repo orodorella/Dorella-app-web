@@ -31,6 +31,14 @@ const envSchema = z.object({
   FRONTEND_URL: z.string().url().optional(),
   SITE_URL: z.string().url().optional(),
 
+  // Exigir que la sesión de Supabase declare `amr: oauth`. Activar solo tras comprobarlo con un token real.
+  // Paso 2 del despliegue: enlaces de verificación (registro, vinculación con Google, cambio de correo).
+  // Activar solo cuando el web ya tiene la página /verificar-correo.
+  EMAIL_VERIFICATION_LINKS: z.enum(['true', 'false']).optional(),
+  // Secreto compartido con el web para que la API use la IP real del cliente en los limitadores (opcional).
+  WEB_PROXY_SECRET: z.string().min(32).optional(),
+  GOOGLE_OAUTH_ENFORCE_AMR: z.enum(['true', 'false']).optional(),
+
   CORS_ORIGIN: z.string().refine(
     (val) => process.env.NODE_ENV !== 'production' || val !== 'http://localhost:3000',
     { message: 'CORS_ORIGIN must be explicitly set in production' },

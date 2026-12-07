@@ -2,6 +2,7 @@ import { Router, type IRouter } from 'express';
 import { z } from 'zod';
 import { requireAuth, requireRole } from '../../middleware/requireRole.js';
 import { recordAudit } from '../../services/audit.service.js';
+import { securityNotices, sendSecurityEmailSafely } from '../../services/security-email.service.js';
 import { changeCustomerTier, CustomerTierError } from '../../services/customer-tier.service.js';
 import { prisma } from '../../config/db.js';
 import { env } from '../../config/env.js';
@@ -63,6 +64,7 @@ router.get('/', async (req, res, next) => {
           role: true,
           tier: true,
           isActive: true,
+          emailVerifiedAt: true,
           totalComprasAcumulado: true,
           createdAt: true,
           updatedAt: true,
@@ -76,8 +78,9 @@ router.get('/', async (req, res, next) => {
 
     success(
       res,
-      users.map((user) => ({
+      users.map(({ emailVerifiedAt, ...user }) => ({
         ...user,
+        emailVerified: emailVerifiedAt !== null,
         totalComprasAcumulado: Number(user.totalComprasAcumulado),
         createdAt: user.createdAt.toISOString(),
         updatedAt: user.updatedAt.toISOString(),
@@ -108,6 +111,7 @@ router.get('/:id', async (req, res, next) => {
         role: true,
         tier: true,
         isActive: true,
+        emailVerifiedAt: true,
         totalComprasAcumulado: true,
         createdAt: true,
         updatedAt: true,
@@ -124,8 +128,10 @@ router.get('/:id', async (req, res, next) => {
       return;
     }
 
+    const { emailVerifiedAt, ...detail } = user;
     success(res, {
-      ...user,
+      ...detail,
+      emailVerified: emailVerifiedAt !== null,
       totalComprasAcumulado: Number(user.totalComprasAcumulado),
       createdAt: user.createdAt.toISOString(),
       updatedAt: user.updatedAt.toISOString(),
@@ -190,7 +196,7 @@ router.patch('/:id/role', async (req, res, next) => {
 
     const user = await prisma.user.findUnique({
       where: { id: req.params.id },
-      select: { id: true, email: true, role: true, isActive: true },
+      select: { id: true, email: true, role: true, isActive: true, emailVerifiedAt: true },
     });
 
     if (!user) {
@@ -200,6 +206,12 @@ router.patch('/:id/role', async (req, res, next) => {
 
     if (!user.isActive) {
       error(res, 400, 'USER_INACTIVE', 'No se puede cambiar un usuario inactivo.');
+      return;
+    }
+
+    // Un rol del panel solo se asigna a quien acreditó el correo (la cuenta pudo registrarla otra persona).
+    if (newRole !== 'cliente' && !user.emailVerifiedAt) {
+      error(res, 409, 'EMAIL_NOT_VERIFIED', 'Esta cuenta no tiene el correo verificado. La persona debe confirmarlo antes de recibir un rol.');
       return;
     }
 
@@ -220,6 +232,8 @@ router.patch('/:id/role', async (req, res, next) => {
     });
 
     await recordAudit({ actorId: req.user!.id, action: 'user.role_changed', entityType: 'user', entityId: updated.id, before: { role: user.role }, after: { role: updated.role } });
+    const labels: Record<string, string> = { cliente: 'Cliente', admin: 'Administrador', comercial: 'Comercial', bodega: 'Bodega' };
+    await sendSecurityEmailSafely(securityNotices.roleChanged(updated.email, updated.nombre, labels[updated.role] ?? updated.role), 'cambio de rol');
     success(res, updated);
   } catch (err) {
     next(err);

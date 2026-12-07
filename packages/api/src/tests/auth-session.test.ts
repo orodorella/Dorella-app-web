@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => ({
   refreshToken: { findUnique: vi.fn(), deleteMany: vi.fn(), create: vi.fn() },
   user: { findUnique: vi.fn(), create: vi.fn() },
   getUser: vi.fn(),
+  $transaction: vi.fn(),
+  $queryRaw: vi.fn(),
 }));
 vi.mock('../config/db.js', () => ({ prisma: mocks }));
 vi.mock('../config/env.js', () => ({ env: {
@@ -15,7 +17,10 @@ vi.mock('../config/env.js', () => ({ env: {
   JWT_REFRESH_SECRET: 'test-refresh-secret-at-least-32-characters',
 } }));
 vi.mock('../config/supabase.js', () => ({ getSupabaseAdmin: () => ({ auth: { getUser: mocks.getUser } }) }));
-vi.mock('../middleware/rateLimiter.js', () => ({ loginLimiter: (_req: unknown, _res: unknown, next: () => void) => next() }));
+vi.mock('../middleware/rateLimiter.js', () => {
+  const pass = (_req: unknown, _res: unknown, next: () => void) => next();
+  return { loginLimiter: pass, passwordGuessLimiter: pass, profileLimiter: pass, resendLimiter: pass, verifyLimiter: pass };
+});
 import router from '../routes/auth.routes.js';
 import { errorHandler } from '../middleware/errorHandler.js';
 import { logout } from '../services/auth.service.js';
@@ -28,7 +33,7 @@ const secret = 'test-refresh-secret-at-least-32-characters';
 const token = () => jwt.sign({ sub: 'u1', jti: 't1' }, secret, { expiresIn: '7d' });
 const user = {
   id: 'u1', email: 'ana@example.com', nombre: 'Ana', apellido: '', role: 'cliente', tier: 'detal',
-  provider: 'google', passwordHash: null, isActive: true, createdAt: new Date(), updatedAt: new Date(),
+  provider: 'google', passwordHash: null, isActive: true, emailVerifiedAt: new Date(), createdAt: new Date(), updatedAt: new Date(),
 };
 const refresh = (value?: string) => {
   const req = request(app).post('/api/auth/refresh');
@@ -36,6 +41,7 @@ const refresh = (value?: string) => {
 };
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.$transaction.mockImplementation((run: (tx: unknown) => unknown) => run(mocks));
   mocks.user.findUnique.mockResolvedValue(user);
   mocks.refreshToken.findUnique.mockResolvedValue({ id: 't1', expiresAt: new Date(Date.now() + 60_000) });
   mocks.refreshToken.deleteMany.mockResolvedValue({ count: 1 });
@@ -108,7 +114,10 @@ describe('refresh route and token revocation', () => {
   });
 
   it('Google login still validates Supabase identity and issues tokens', async () => {
-    mocks.getUser.mockResolvedValueOnce({ data: { user: { email: user.email } }, error: null });
+    mocks.getUser.mockResolvedValueOnce({ data: { user: {
+      email: user.email, email_confirmed_at: new Date().toISOString(),
+      identities: [{ provider: 'google', identity_data: { email: user.email, email_verified: true } }],
+    } }, error: null });
     const response = await request(app).post('/api/auth/oauth/google').send({ access_token: 'supabase-token', email: user.email, nombre: 'Ana' });
     expect(response.status).toBe(200);
     expect(response.body.data.user.id).toBe('u1');

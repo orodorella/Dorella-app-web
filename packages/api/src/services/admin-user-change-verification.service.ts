@@ -4,6 +4,7 @@ import { prisma } from '../config/db.js';
 import { env } from '../config/env.js';
 import { sendSensitiveUserChangeCodeEmail } from './email.service.js';
 import { recordAudit } from './audit.service.js';
+import { securityNotices, sendSecurityEmailSafely } from './security-email.service.js';
 
 const VERIFICATION_EXPIRY_MINUTES = 10;
 const VERIFICATION_EXPIRY_MS = VERIFICATION_EXPIRY_MINUTES * 60 * 1000;
@@ -61,6 +62,7 @@ type VerificationLookupRow = {
   userRole: Role;
   userTier: Tier;
   userIsActive: boolean;
+  userEmailVerifiedAt: Date | null;
 };
 
 class AdminUserChangeVerificationError extends Error {
@@ -153,6 +155,7 @@ export async function requestSensitiveUserChangeVerification({
       role: true,
       tier: true,
       isActive: true,
+      emailVerifiedAt: true,
     },
   });
 
@@ -167,6 +170,15 @@ export async function requestSensitiveUserChangeVerification({
   if (changeType === 'role') {
     if (targetUserId === adminUser.id) {
       throw new AdminUserChangeVerificationError(400, 'CANNOT_CHANGE_OWN_ROLE', 'No puedes cambiar tu propio rol.');
+    }
+
+    // Un rol del panel solo se asigna a quien acreditó el correo: si no, podría ser de quien registró la cuenta antes.
+    if (normalizedRequestedValue !== 'cliente' && !targetUser.emailVerifiedAt) {
+      throw new AdminUserChangeVerificationError(
+        409,
+        'EMAIL_NOT_VERIFIED',
+        'Esta cuenta no tiene el correo verificado. La persona debe confirmarlo antes de recibir un rol.',
+      );
     }
 
     if (isProtectedApproverEmail(targetUser.email)) {
@@ -283,7 +295,8 @@ export async function confirmSensitiveUserChangeVerification({
       u.email AS "userEmail",
       u.role AS "userRole",
       u.tier AS "userTier",
-      u.is_active AS "userIsActive"
+      u.is_active AS "userIsActive",
+      u.email_verified_at AS "userEmailVerifiedAt"
     FROM sensitive_user_change_verifications v
     INNER JOIN users u ON u.id = v.target_user_id
     WHERE v.id = ${verificationId}::uuid
@@ -327,6 +340,15 @@ export async function confirmSensitiveUserChangeVerification({
   if (verification.changeType === 'role') {
     if (verification.targetUserId === adminUser.id) {
       throw new AdminUserChangeVerificationError(400, 'CANNOT_CHANGE_OWN_ROLE', 'No puedes cambiar tu propio rol.');
+    }
+
+    // Se vuelve a comprobar al aplicar: pudo pasar tiempo desde la solicitud.
+    if (verification.requestedValue !== 'cliente' && !verification.userEmailVerifiedAt) {
+      throw new AdminUserChangeVerificationError(
+        409,
+        'EMAIL_NOT_VERIFIED',
+        'Esta cuenta no tiene el correo verificado. La persona debe confirmarlo antes de recibir un rol.',
+      );
     }
 
     if (isProtectedApproverEmail(verification.userEmail)) {
@@ -420,6 +442,13 @@ export async function confirmSensitiveUserChangeVerification({
       changeType: verification.changeType,
     };
   });
+
+  if (updated.changeType === 'role' && 'role' in updated) {
+    await sendSecurityEmailSafely(
+      securityNotices.roleChanged(updated.email, updated.nombre, ROLE_LABELS[updated.role] ?? updated.role),
+      'cambio de rol',
+    );
+  }
 
   return updated;
 }
