@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { isSensitivePath } from '@/lib/sensitive-paths';
 import localFont from 'next/font/local';
 import Script from 'next/script';
 import { headers } from 'next/headers';
@@ -39,8 +40,10 @@ export const metadata: Metadata = {
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const nonce = (await headers()).get('x-nonce') ?? undefined;
-  const gtmId = process.env.NEXT_PUBLIC_GTM_ID;
+  const requestHeaders = await headers();
+  const nonce = requestHeaders.get('x-nonce') ?? undefined;
+  // Sin analítica de terceros en páginas cuya dirección lleva un token de un solo uso.
+  const gtmId = isSensitivePath(requestHeaders.get('x-pathname')) ? undefined : process.env.NEXT_PUBLIC_GTM_ID;
 
   return (
     <html lang="es-CO" className={`${inter.variable} ${playfairDisplay.variable} ${pinyonScript.variable}`}>

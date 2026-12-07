@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { proxyHeaders } from '@/lib/proxy-headers';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
@@ -12,6 +13,7 @@ async function proxyRequest(request: NextRequest, path: string) {
   if (accessToken) {
     headers['Authorization'] = `Bearer ${accessToken}`;
   }
+  Object.assign(headers, proxyHeaders(request));
 
   const init: RequestInit = {
     method: request.method,

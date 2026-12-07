@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { ColombiaLocationFields } from '@/components/shared/ColombiaLocationFields';
 import { useAuth } from '@/context/AuthProvider';
+import { authApi } from '@/hooks/useApi';
 import { useToast } from '@/context/ToastProvider';
 
 const reveal = {
@@ -54,6 +55,7 @@ export default function MiPerfilPage() {
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [savingPassword, setSavingPassword] = useState(false);
+  const [resending, setResending] = useState(false);
 
   if (!user) return null;
 
@@ -90,13 +92,29 @@ export default function MiPerfilPage() {
     setSaving(true);
 
     try {
-      await updateProfile(editForm);
-      showToast('Perfil actualizado');
+      const { passwordActual, ...rest } = editForm;
+      const emailChanged = (rest.email || '').trim().toLowerCase() !== (user?.email || '').toLowerCase();
+      const saved = await updateProfile(emailChanged && passwordActual ? { ...rest, passwordActual } : rest);
+      showToast(saved.pendingEmail
+        ? `Te enviamos un correo a ${saved.pendingEmail} para confirmar el cambio. Tu correo actual sigue igual hasta entonces.`
+        : 'Perfil actualizado');
       setEditingSection(null);
     } catch (error) {
       showToast((error as Error).message, 'error');
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function resendVerification() {
+    setResending(true);
+    try {
+      await authApi.resendVerification();
+      showToast('Si hace falta, te enviamos un correo para confirmar tu cuenta.');
+    } catch (error) {
+      showToast((error as Error).message, 'error');
+    } finally {
+      setResending(false);
     }
   }
 
@@ -182,6 +200,21 @@ export default function MiPerfilPage() {
           )}
         </m.div>
 
+        {user.emailVerified === false && user.verificationAvailable === true && (
+          <m.div {...stagger(0)} className="mb-8 flex flex-col gap-3 rounded-lg border border-gold/30 bg-gold/[0.06] p-5 sm:flex-row sm:items-center sm:justify-between" role="status">
+            <p className="text-sm leading-relaxed text-stone-600">
+              Tu correo aún no está confirmado. Confírmalo para proteger tu cuenta.
+            </p>
+            <button
+              onClick={resendVerification}
+              disabled={resending}
+              className="flex-shrink-0 cursor-pointer border border-wine/30 px-5 py-2 text-[11px] font-medium uppercase tracking-[0.1em] text-wine transition-colors hover:bg-wine/5 disabled:opacity-40"
+            >
+              {resending ? 'Enviando...' : 'Enviarme el enlace'}
+            </button>
+          </m.div>
+        )}
+
         <m.section {...stagger(0)} className="mb-12">
           <div className="mb-6 flex items-center justify-between">
             <h2 className="text-[clamp(1.5rem,3vw,2rem)] text-stone-800" style={{ fontFamily: 'var(--font-serif)' }}>
@@ -218,6 +251,25 @@ export default function MiPerfilPage() {
                   )}
                 </div>
               ))}
+
+              {isEditing && (editForm.email || '').trim().toLowerCase() !== (user.email || '').toLowerCase() && (
+                <div className="sm:col-span-2">
+                  <p className="mb-1.5 flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-[0.18em] text-stone-400">
+                    <Lock size={11} className="text-stone-300" />
+                    Contraseña actual (necesaria para cambiar el correo)
+                  </p>
+                  <input
+                    type="password"
+                    autoComplete="current-password"
+                    value={editForm.passwordActual || ''}
+                    onChange={(event) => setEditForm({ ...editForm, passwordActual: event.target.value })}
+                    className="w-full rounded-lg border border-stone-200 px-3 py-2 text-[15px] text-stone-700 transition-all focus:border-wine/30 focus:outline-none focus:ring-1 focus:ring-wine/10"
+                  />
+                  <p className="mt-1 text-[11px] text-stone-400">
+                    Te enviaremos un correo al nuevo email para confirmarlo. Hasta entonces seguirás con el actual.
+                  </p>
+                </div>
+              )}
 
               {isEditing ? (
                 <ColombiaLocationFields

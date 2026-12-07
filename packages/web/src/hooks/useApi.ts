@@ -5,6 +5,7 @@ import { mapUserFromApi, type MappedUser } from '@/lib/api-client';
 const NO_REFRESH_PATHS = new Set([
   '/api/auth/login', '/api/auth/register', '/api/auth/refresh',
   '/api/auth/forgot-password', '/api/auth/reset-password', '/api/auth/oauth/google',
+  '/api/auth/verify-email', '/api/auth/verify-email/info',
   '/api/auth/logout',
 ]);
 let refreshPromise: Promise<boolean> | null = null;
@@ -33,6 +34,16 @@ function invalidateSession(version: number) {
   sessionVersion++;
   sessionListeners.forEach((listener) => listener(wasAuthenticated));
 }
+
+export type VerifyMode = 'keep_password' | 'new_password' | 'google_only';
+export interface VerificationInfo {
+  purpose: 'verify' | 'email_change';
+  email: string;
+  newEmail: string | null;
+  hasPassword: boolean;
+  alreadyVerified: boolean;
+}
+export interface VerifyResult { kind: 'verified' | 'already_verified' | 'email_changed'; mode?: VerifyMode }
 
 export class ApiError extends Error {
   constructor(message: string, public readonly code: string) {
@@ -140,7 +151,25 @@ export const authApi = {
   async updateProfile(data: Record<string, string>): Promise<MappedUser> {
     const res = await request('PATCH', '/api/auth/profile', data);
     if (!res.success) throw new Error(res.error?.message || 'Error actualizando perfil');
-    return mapUserFromApi(res.data);
+    const user = mapUserFromApi(res.data);
+    return res.data.pendingEmail ? { ...user, pendingEmail: res.data.pendingEmail } : user;
+  },
+
+  async inspectVerification(token: string): Promise<VerificationInfo> {
+    const res = await request('POST', '/api/auth/verify-email/info', { token });
+    if (!res.success) throw new ApiError(res.error?.message || 'Enlace no válido', res.error?.code);
+    return res.data;
+  },
+
+  async verifyEmail(body: { token: string; mode?: VerifyMode; password?: string; newPassword?: string }): Promise<VerifyResult> {
+    const res = await request('POST', '/api/auth/verify-email', body);
+    if (!res.success) throw new ApiError(res.error?.message || 'No se pudo confirmar', res.error?.code);
+    return res.data;
+  },
+
+  async resendVerification(): Promise<void> {
+    const res = await request('POST', '/api/auth/resend-verification');
+    if (!res.success) throw new ApiError(res.error?.message || 'No se pudo enviar el correo', res.error?.code);
   },
 
   async changePassword(data: { passwordActual: string; passwordNueva: string }) {

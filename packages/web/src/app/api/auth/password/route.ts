@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { proxyHeaders } from '@/lib/proxy-headers';
 import { cookies } from 'next/headers';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
@@ -18,7 +19,7 @@ export async function PATCH(request: Request) {
 
   const apiRes = await fetch(`${API_URL}/api/auth/password`, {
     method: 'PATCH',
-    headers: {
+    headers: { ...proxyHeaders(request),
       'Content-Type': 'application/json',
       'Authorization': `Bearer ${accessToken}`,
     },
