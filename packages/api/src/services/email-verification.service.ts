@@ -295,18 +295,19 @@ async function verifyAccount(
     if (consumed.count !== 1) return false;
 
     const now = new Date();
-    if (mode === 'keep_password') {
-      await tx.user.update({ where: { id: user.id }, data: { emailVerifiedAt: now } });
-    } else {
-      await tx.user.update({
-        where: { id: user.id },
-        data: {
-          emailVerifiedAt: now,
-          sessionVersion: { increment: 1 },
-          ...(mode === 'new_password' ? { passwordHash: newHash, provider: 'email' } : { passwordHash: null, provider: 'google' }),
-        },
-      });
-      await tx.refreshToken.deleteMany({ where: { userId: user.id } });
+    // Los tres modos revocan TODAS las sesiones en la misma transacción (con el usuario bloqueado): `sessionVersion` deja sin
+    // valor los tokens de acceso vigentes y se borran los de refresco. Quien registró antes la cuenta (A16) no conserva nada;
+    // la persona legítima vuelve a entrar con su contraseña o con Google. Con «conservar mi contraseña» la credencial no cambia.
+    const credentials = mode === 'keep_password'
+      ? {}
+      : mode === 'new_password' ? { passwordHash: newHash, provider: 'email' } : { passwordHash: null, provider: 'google' };
+    await tx.user.update({
+      where: { id: user.id },
+      data: { emailVerifiedAt: now, sessionVersion: { increment: 1 }, ...credentials },
+    });
+    await tx.refreshToken.deleteMany({ where: { userId: user.id } });
+    // Los enlaces de recuperación pendientes solo se anulan cuando cambia la credencial.
+    if (mode !== 'keep_password') {
       await tx.passwordResetToken.updateMany({ where: { userId: user.id, usedAt: null }, data: { usedAt: now } });
     }
     await tx.emailVerificationToken.updateMany({ where: { userId: user.id, usedAt: null }, data: { usedAt: now } });
@@ -362,7 +363,11 @@ async function applyEmailChange(
     const now = new Date();
     await tx.emailVerificationToken.updateMany({ where: { userId: user.id, usedAt: null }, data: { usedAt: now } });
     await tx.passwordResetToken.updateMany({ where: { userId: user.id, usedAt: null }, data: { usedAt: now } });
-    await tx.user.update({ where: { id: user.id }, data: { email: newEmail, emailVerifiedAt: now } });
+    // A6: el cambio de correo revoca TODAS las sesiones en la misma transacción (con el usuario bloqueado), con los mismos
+    // mecanismos que la verificación y la recuperación: `sessionVersion` deja sin valor los tokens de acceso vigentes y se
+    // borran los de refresco. Quien tenía una sesión (incluida la de quien pidió el cambio) vuelve a entrar con el correo nuevo.
+    await tx.user.update({ where: { id: user.id }, data: { email: newEmail, emailVerifiedAt: now, sessionVersion: { increment: 1 } } });
+    await tx.refreshToken.deleteMany({ where: { userId: user.id } });
     await recordAudit({
       actorId: user.id,
       action: 'user.email_changed',

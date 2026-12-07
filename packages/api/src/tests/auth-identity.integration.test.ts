@@ -486,7 +486,7 @@ describe.skipIf(!TEST_DATABASE_URL)('identidad de Google, apropiación previa y 
       expect((await row(email)).emailVerifiedAt).toBeNull();
     });
 
-    it('conservar la contraseña: exige la actual, verifica y no toca las sesiones', async () => {
+    it('conservar la contraseña: exige la actual, verifica y revoca las demás sesiones (A16)', async () => {
       const { email, token, attacker } = await pendingLink('v-keep');
       expectRejected(await verify({ token, mode: 'keep_password' }), 'PASSWORD_REQUIRED');
       expectRejected(await verify({ token, mode: 'keep_password', password: 'otra-clave-123' }), 'WRONG_PASSWORD');
@@ -495,7 +495,8 @@ describe.skipIf(!TEST_DATABASE_URL)('identidad de Google, apropiación previa y 
       expect(ok.status).toBe(200);
       expect(ok.body.data).toMatchObject({ kind: 'verified', mode: 'keep_password' });
       expect((await row(email)).emailVerifiedAt).not.toBeNull();
-      expect((await refresh(attacker.body.data.refreshToken)).status).toBe(200);
+      expect((await refresh(attacker.body.data.refreshToken)).status).toBe(401); // A16: la sesión anterior ya no vale
+      expect((await me(attacker.body.data.accessToken)).status).toBe(401);
       expect((await google(email)).status).toBe(200);
       expectRejected(await verify({ token, mode: 'keep_password', password: PASSWORD }), 'INVALID_OR_EXPIRED_TOKEN');
     });
@@ -807,6 +808,323 @@ describe.skipIf(!TEST_DATABASE_URL)('identidad de Google, apropiación previa y 
       expect((await me(legacy)).status).toBe(200);
       await google(email); // verifica la cuenta sin contraseña y revoca sesiones
       expect((await me(legacy)).status).toBe(401);
+    });
+  });
+
+  describe('A16: confirmar con «conservar mi contraseña» revoca las demás sesiones', () => {
+    /** Cuenta con TRES sesiones abiertas (la de quien registró y dos inicios más) y el enlace ya enviado. */
+    const pending = async (tag: string) => {
+      linksOn();
+      const email = newEmail(tag);
+      const since = mail.length;
+      const first = await register(email);
+      const token = tokenIn(mailsTo(email, since), 'verificar-correo')!;
+      expect(token).toBeTruthy();
+      const sessionsBefore = [first, await login(email), await login(email)];
+      const userId: string = first.body.data.user.id;
+      expect(await sessions(userId)).toBe(3);
+      return { email, token, userId, sessionsBefore };
+    };
+    const keep = (token: string) => verify({ token, mode: 'keep_password', password: PASSWORD });
+    /** Un par de tokens que ya no debe servir para nada. */
+    const expectDead = async (tokens: { accessToken: string; refreshToken: string }) => {
+      expect((await me(tokens.accessToken)).status).toBe(401);
+      expect((await refresh(tokens.refreshToken)).status).toBe(401);
+    };
+
+    it('revoca todas las sesiones y los tokens de acceso anteriores; la persona legítima vuelve a entrar con normalidad', async () => {
+      const { email, token, userId, sessionsBefore } = await pending('a16-ok');
+      for (const s of sessionsBefore) expect((await me(s.body.data.accessToken)).status).toBe(200);
+      const versionBefore = (await row(email)).sessionVersion;
+
+      const ok = await keep(token);
+      expect(ok.status).toBe(200);
+      expect(ok.body.data).toMatchObject({ kind: 'verified', mode: 'keep_password' });
+
+      const after = await row(email);
+      expect(after.emailVerifiedAt).not.toBeNull();
+      expect(after.sessionVersion).toBe(versionBefore + 1);
+      expect(await sessions(userId)).toBe(0);
+      for (const s of sessionsBefore) await expectDead(s.body.data);
+      expect((await patchProfile(sessionsBefore[0]!.body.data.accessToken, { nombre: 'Atacante' })).status).toBe(401);
+      expect((await row(email)).nombre).toBe('Persona');
+
+      // La persona legítima: contraseña intacta, entra, su sesión rota y funciona, y Google también.
+      expect(after.passwordHash).not.toBeNull();
+      const again = await login(email);
+      expect(again.status).toBe(200);
+      expect((await me(again.body.data.accessToken)).status).toBe(200);
+      const rotated = await refresh(again.body.data.refreshToken);
+      expect(rotated.status).toBe(200);
+      expect((await me(rotated.body.data.accessToken)).status).toBe(200);
+      expect((await google(email)).status).toBe(200);
+      expect(await prisma.auditLog.count({ where: { entityId: userId, action: 'user.email_verified' } })).toBe(1);
+    });
+
+    it('una confirmación que falla NO revoca nada (contraseña errónea, sin elección, enlace caducado)', async () => {
+      const { email, token, userId, sessionsBefore } = await pending('a16-falla');
+      const before = await snapshot(email);
+      expectRejected(await verify({ token }), 'MODE_REQUIRED');
+      expectRejected(await verify({ token, mode: 'keep_password' }), 'PASSWORD_REQUIRED');
+      expectRejected(await verify({ token, mode: 'keep_password', password: 'no-es-la-clave-1' }), 'WRONG_PASSWORD');
+      await prisma.emailVerificationToken.updateMany({ where: { userId }, data: { expiresAt: new Date(Date.now() - 1000) } });
+      expectRejected(await keep(token), 'INVALID_OR_EXPIRED_TOKEN');
+      const after = await snapshot(email);
+      expect({ ...after, verificationTokens: 0 }).toEqual({ ...before, verificationTokens: 0 });
+      for (const s of sessionsBefore) expect((await me(s.body.data.accessToken)).status).toBe(200);
+    });
+
+    it('una cuenta que ya estaba verificada no revoca sesiones al abrir otro enlace', async () => {
+      const { email, token, userId, sessionsBefore } = await pending('a16-ya');
+      await prisma.user.update({ where: { email }, data: { emailVerifiedAt: new Date() } });
+      const versionBefore = (await row(email)).sessionVersion;
+      const res = await keep(token);
+      expect(res.body.data).toMatchObject({ kind: 'already_verified' });
+      expect((await row(email)).sessionVersion).toBe(versionBefore);
+      expect(await sessions(userId)).toBe(3);
+      for (const s of sessionsBefore) expect((await me(s.body.data.accessToken)).status).toBe(200);
+    });
+
+    it('un solo uso: repetir el mismo enlace no vuelve a revocar las sesiones nuevas', async () => {
+      const { email, token } = await pending('a16-uso');
+      expect((await keep(token)).status).toBe(200);
+      const fresh = await login(email);
+      expectRejected(await keep(token), 'INVALID_OR_EXPIRED_TOKEN');
+      expect((await me(fresh.body.data.accessToken)).status).toBe(200);
+    });
+
+    it('carrera con renovaciones de sesión: ningún token emitido durante la carrera sobrevive a la confirmación', async () => {
+      const { token, userId, sessionsBefore } = await pending('a16-refresh');
+      const olds = sessionsBefore.map((s) => s.body.data.refreshToken as string);
+      const [verified, ...refreshes] = await Promise.all([keep(token), ...olds.flatMap((t) => [refresh(t), refresh(t), refresh(t)])]);
+      expect(verified.status).toBe(200);
+      expect(refreshes.every((r) => [200, 401].includes(r.status))).toBe(true); // nunca 500
+      for (const r of refreshes) if (r.status === 200) await expectDead(r.body.data);
+      for (const s of sessionsBefore) await expectDead(s.body.data);
+      expect(await sessions(userId)).toBe(0);
+    });
+
+    it('carrera con inicios de sesión: nunca queda un token de acceso muerto con un refresco vivo', async () => {
+      const { email, token, sessionsBefore } = await pending('a16-login');
+      const [verified, ...logins] = await Promise.all([keep(token), login(email), login(email), login(email), login(email)]);
+      expect(verified.status).toBe(200);
+      for (const l of logins) {
+        expect([200, 401]).toContain(l.status);
+        if (l.status !== 200) continue;
+        const access = (await me(l.body.data.accessToken)).status;
+        const renewal = (await refresh(l.body.data.refreshToken)).status;
+        // Si el acceso emitido ya no vale (se creó antes de confirmar), su refresco tampoco puede valer.
+        if (access === 401) expect(renewal).toBe(401);
+      }
+      for (const s of sessionsBefore) await expectDead(s.body.data);
+      const fresh = await login(email);
+      expect((await me(fresh.body.data.accessToken)).status).toBe(200);
+    });
+
+    it('una petición que ya pasó la autenticación no se aplica si la confirmación revoca antes de guardarla', async () => {
+      const { email, token, sessionsBefore } = await pending('a16-vuelo');
+      const client = prisma as unknown as { $transaction: (...args: unknown[]) => Promise<unknown> };
+      const original = client.$transaction;
+      client.$transaction = async (...args) => {
+        client.$transaction = original;
+        expect((await keep(token)).status).toBe(200);
+        return original.apply(prisma, args);
+      };
+      try {
+        expectRejected(await patchProfile(sessionsBefore[0]!.body.data.accessToken, { nombre: 'Atacante' }), 'SESSION_REVOKED');
+      } finally {
+        client.$transaction = original;
+      }
+      expect((await row(email)).nombre).toBe('Persona');
+    });
+
+    it('«nueva contraseña» y «solo Google» siguen revocando todo y avisando (sin regresión)', async () => {
+      for (const [tag, body] of [['a16-nueva', { mode: 'new_password', newPassword: NEW_PASSWORD }], ['a16-gonly', { mode: 'google_only' }]] as const) {
+        const { email, token, userId, sessionsBefore } = await pending(tag);
+        const res = await verify({ token, ...body });
+        expect(res.status).toBe(200);
+        for (const s of sessionsBefore) await expectDead(s.body.data);
+        expect(await sessions(userId)).toBe(0);
+        expect((await google(email)).status).toBe(200);
+      }
+    });
+  });
+
+  describe('A6: confirmar el cambio de correo revoca todas las sesiones anteriores', () => {
+    /** Cuenta verificada con TRES sesiones abiertas y un cambio de correo pendiente (enlace ya enviado al correo nuevo). */
+    const pending = async (tag: string) => {
+      linksOn();
+      const email = newEmail(tag);
+      const first = await registerVerified(email);
+      const sessionsBefore = [first, await login(email), await login(email)];
+      const userId: string = first.body.data.user.id;
+      const target = newEmail(`${tag}-nuevo`);
+      const since = mail.length;
+      const asked = await patchProfile(first.body.data.accessToken, { email: target, passwordActual: PASSWORD });
+      expect(asked.status).toBe(200);
+      const link = tokenIn(mailsTo(target, since), 'verificar-correo')!;
+      expect(link).toBeTruthy();
+      expect(await sessions(userId)).toBe(3);
+      return { email, target, link, userId, sessionsBefore };
+    };
+    const confirm = (link: string) => verify({ token: link, password: PASSWORD });
+    const expectDead = async (tokens: { accessToken: string; refreshToken: string }) => {
+      expect((await me(tokens.accessToken)).status).toBe(401);
+      expect((await refresh(tokens.refreshToken)).status).toBe(401);
+    };
+
+    it('revoca los tokens de acceso y de refresco anteriores; la persona entra de nuevo con el correo nuevo', async () => {
+      const { email, target, link, userId, sessionsBefore } = await pending('a6-ok');
+      for (const s of sessionsBefore) expect((await me(s.body.data.accessToken)).status).toBe(200);
+      const versionBefore = (await row(email)).sessionVersion;
+
+      const applied = await confirm(link);
+      expect(applied.status).toBe(200);
+      expect(applied.body.data).toEqual({ kind: 'email_changed' });
+
+      const after = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+      expect(after.email).toBe(target);
+      expect(after.emailVerifiedAt).not.toBeNull();
+      expect(after.sessionVersion).toBe(versionBefore + 1);
+      expect(await sessions(userId)).toBe(0);
+      for (const s of sessionsBefore) await expectDead(s.body.data);
+      expect((await patchProfile(sessionsBefore[0]!.body.data.accessToken, { nombre: 'Intruso' })).status).toBe(401);
+      expect((await prisma.user.findUniqueOrThrow({ where: { id: userId } })).nombre).toBe('Persona');
+
+      // Con el correo nuevo: entra, su sesión funciona y rota; con el anterior ya no hay cuenta.
+      expect((await login(email)).status).toBe(401);
+      const again = await login(target);
+      expect(again.status).toBe(200);
+      expect((await me(again.body.data.accessToken)).status).toBe(200);
+      const rotated = await refresh(again.body.data.refreshToken);
+      expect(rotated.status).toBe(200);
+      expect((await me(rotated.body.data.accessToken)).status).toBe(200);
+      const entry = await prisma.auditLog.findFirstOrThrow({ where: { entityId: userId, action: 'user.email_changed' } });
+      expect(entry.before).toMatchObject({ email });
+      expect(entry.after).toMatchObject({ email: target, verified: true });
+    });
+
+    it('una confirmación que falla NO revoca nada (sin contraseña, errónea, caducado, correo tomado, intentos agotados)', async () => {
+      const { email, target, link, userId, sessionsBefore } = await pending('a6-falla');
+      const before = await snapshot(email);
+      expectRejected(await verify({ token: link }), 'PASSWORD_REQUIRED');
+      expectRejected(await verify({ token: link, password: 'no-es-la-clave-1' }), 'WRONG_PASSWORD');
+      await seed(target.toUpperCase()); // alguien toma el correo nuevo entretanto
+      expectRejected(await confirm(link), 'EMAIL_IN_USE');
+      expect({ ...(await snapshot(email)), verificationTokens: 0 }).toEqual({ ...before, verificationTokens: 0 });
+      for (const s of sessionsBefore) expect((await me(s.body.data.accessToken)).status).toBe(200);
+      expect((await row(email)).email).toBe(email);
+
+      // Caducado
+      await prisma.emailVerificationToken.updateMany({ where: { userId, purpose: 'email_change' }, data: { expiresAt: new Date(Date.now() - 1000) } });
+      const user = await row(email);
+      expectRejected(await confirm(link), 'INVALID_OR_EXPIRED_TOKEN');
+      expect((await row(email)).sessionVersion).toBe(user.sessionVersion);
+      expect(await sessions(userId)).toBe(3);
+    });
+
+    it('cinco contraseñas erróneas bloquean el enlace y no revocan nada', async () => {
+      const { email, link, userId } = await pending('a6-intentos');
+      const versionBefore = (await row(email)).sessionVersion;
+      for (let i = 0; i < 5; i++) expectRejected(await verify({ token: link, password: `mala-${i}-contraseña` }), 'WRONG_PASSWORD');
+      const blocked = await confirm(link);
+      expect(blocked.body.error.code).toBe('TOO_MANY_ATTEMPTS');
+      expect((await row(email)).sessionVersion).toBe(versionBefore);
+      expect(await sessions(userId)).toBe(3);
+      expect((await row(email)).email).toBe(email);
+    });
+
+    it('un solo uso: repetir el enlace no vuelve a revocar las sesiones nuevas', async () => {
+      const { target, link } = await pending('a6-uso');
+      expect((await confirm(link)).status).toBe(200);
+      const fresh = await login(target);
+      expectRejected(await confirm(link), 'INVALID_OR_EXPIRED_TOKEN');
+      expect((await me(fresh.body.data.accessToken)).status).toBe(200);
+    });
+
+    it('dos confirmaciones simultáneas del mismo enlace: una sola se aplica y la versión sube una sola vez', async () => {
+      const { email, link, userId } = await pending('a6-doble');
+      const versionBefore = (await row(email)).sessionVersion;
+      const results = await Promise.all([confirm(link), confirm(link), confirm(link)]);
+      expect(results.filter((r) => r.status === 200)).toHaveLength(1);
+      expect(results.every((r) => [200, 400, 409, 429].includes(r.status))).toBe(true);
+      const after = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+      expect(after.sessionVersion).toBe(versionBefore + 1);
+      expect(await sessions(userId)).toBe(0);
+    });
+
+    it('carrera con renovaciones de sesión: ningún token emitido durante la carrera sobrevive', async () => {
+      const { link, userId, sessionsBefore } = await pending('a6-refresh');
+      const olds = sessionsBefore.map((s) => s.body.data.refreshToken as string);
+      const [applied, ...refreshes] = await Promise.all([confirm(link), ...olds.flatMap((t) => [refresh(t), refresh(t), refresh(t)])]);
+      expect(applied.status).toBe(200);
+      expect(refreshes.every((r) => [200, 401].includes(r.status))).toBe(true); // nunca 500
+      for (const r of refreshes) if (r.status === 200) await expectDead(r.body.data);
+      for (const s of sessionsBefore) await expectDead(s.body.data);
+      expect(await sessions(userId)).toBe(0);
+    });
+
+    it('carrera con inicios de sesión: nunca queda un acceso muerto con un refresco vivo', async () => {
+      const { email, target, link, sessionsBefore } = await pending('a6-login');
+      const [applied, ...logins] = await Promise.all([confirm(link), login(email), login(email), login(target), login(target)]);
+      expect(applied.status).toBe(200);
+      for (const l of logins) {
+        expect([200, 401]).toContain(l.status);
+        if (l.status !== 200) continue;
+        const access = (await me(l.body.data.accessToken)).status;
+        const renewal = (await refresh(l.body.data.refreshToken)).status;
+        if (access === 401) expect(renewal).toBe(401);
+      }
+      for (const s of sessionsBefore) await expectDead(s.body.data);
+      const fresh = await login(target);
+      expect((await me(fresh.body.data.accessToken)).status).toBe(200);
+    });
+
+    it('una petición que ya pasó la autenticación no se aplica si el cambio de correo revoca antes de guardarla', async () => {
+      const { email, link, userId, sessionsBefore } = await pending('a6-vuelo');
+      const client = prisma as unknown as { $transaction: (...args: unknown[]) => Promise<unknown> };
+      const original = client.$transaction;
+      client.$transaction = async (...args) => {
+        client.$transaction = original;
+        expect((await confirm(link)).status).toBe(200);
+        return original.apply(prisma, args);
+      };
+      try {
+        expectRejected(await patchProfile(sessionsBefore[0]!.body.data.accessToken, { nombre: 'Intruso' }), 'SESSION_REVOKED');
+      } finally {
+        client.$transaction = original;
+      }
+      expect((await prisma.user.findUniqueOrThrow({ where: { id: userId } })).nombre).toBe('Persona');
+      expect((await row(email).catch(() => null))).toBeNull(); // el correo anterior ya no pertenece a la cuenta
+    });
+
+    it('carrera con un alta del mismo correo: si se confirma se revoca todo; si pierde (409) no se revoca nada', async () => {
+      for (let i = 0; i < 4; i++) {
+        const { email, target, link, userId, sessionsBefore } = await pending(`a6-alta${i}`);
+        const versionBefore = (await row(email)).sessionVersion;
+        const [a, b] = await Promise.all([confirm(link), register(target.toUpperCase())]);
+        expect(['200/409', '409/201']).toContain(`${a.status}/${b.status}`);
+        expect(await countByEmail(target)).toBe(1);
+        const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+        if (a.status === 200) {
+          expect(user.sessionVersion).toBe(versionBefore + 1);
+          expect(await sessions(userId)).toBe(0);
+          for (const s of sessionsBefore) await expectDead(s.body.data);
+        } else {
+          expect(user.sessionVersion).toBe(versionBefore);
+          expect(await sessions(userId)).toBe(3);
+        }
+      }
+    }, 60_000);
+
+    it('sin regresión: recuperación de contraseña, Google y registro nuevo siguen funcionando tras un cambio de correo', async () => {
+      const { target, link } = await pending('a6-regresion');
+      expect((await confirm(link)).status).toBe(200);
+      expect((await reset((await forgot(target))!, NEW_PASSWORD)).status).toBe(200);
+      expect((await login(target, NEW_PASSWORD)).status).toBe(200);
+      const g = newEmail('a6-google-nuevo');
+      expect((await google(g)).status).toBe(200);
+      expect((await register(newEmail('a6-registro-nuevo'))).status).toBe(201);
     });
   });
 
