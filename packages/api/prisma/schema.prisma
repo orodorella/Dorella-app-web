@@ -174,6 +174,10 @@ model Product {
   costs             ProductCost[]
   lots              InventoryLot[]
   movements         InventoryMovement[]
+  recipe            ProductRecipe?
+  recipeComponents  ProductRecipeItem[]
+  assemblyRuns      AssemblyRun[]
+  assemblyConsumptions AssemblyConsumption[]
   deactivatedByUser User?              @relation("ProductDeactivator", fields: [deactivatedBy], references: [id], onDelete: SetNull)
 
   @@index([categoryId])
@@ -445,6 +449,7 @@ model Catalogo {
 
   user              User               @relation(fields: [userId], references: [id])
   productos         CatalogoProducto[]
+  reglasPrecio      CatalogoPrecioRegla[]
   deactivatedByUser User?              @relation("CatalogoDeactivator", fields: [deactivatedBy], references: [id], onDelete: SetNull)
 
   @@index([userId])
@@ -458,6 +463,7 @@ model CatalogoProducto {
   productId           String   @map("product_id") @db.Uuid
   precioPersonalizado Decimal? @map("precio_personalizado") @db.Decimal(12, 2)
   orden               Int      @default(0)
+  visible             Boolean  @default(true)
 
   catalogo Catalogo @relation(fields: [catalogoId], references: [id], onDelete: Cascade)
   product  Product  @relation(fields: [productId], references: [id])
@@ -465,6 +471,24 @@ model CatalogoProducto {
   @@unique([catalogoId, productId])
   @@index([productId])
   @@map("catalogo_productos")
+}
+
+/// Regla de precio de un catálogo (no toca products.precio_base). Una regla por objetivo.
+/// alcance: 'catalogo' (ref_id = id del catálogo) | 'categoria' | 'producto'. tipo: 'porcentaje' | 'fijo'.
+model CatalogoPrecioRegla {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  catalogoId String   @map("catalogo_id") @db.Uuid
+  alcance    String   @db.VarChar(10)
+  refId      String   @map("ref_id") @db.Uuid
+  tipo       String   @db.VarChar(12)
+  valor      Decimal  @db.Decimal(12, 2)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  catalogo Catalogo @relation(fields: [catalogoId], references: [id], onDelete: Cascade)
+
+  @@unique([catalogoId, alcance, refId])
+  @@map("catalogo_precio_reglas")
 }
 
 model Course {
@@ -732,6 +756,7 @@ model Expense {
 enum LotType {
   compra
   valoracion_inicial
+  ensamble
 }
 
 enum MovementType {
@@ -740,6 +765,9 @@ enum MovementType {
   venta
   devolucion
   ajuste
+  ensamble_salida
+  ensamble_entrada
+  ensamble_reversion
 }
 
 // Capa de costo (compra de inventario). Cada lote conserva su costo histórico; el consumo es FIFO.
@@ -764,6 +792,8 @@ model InventoryLot {
   product      Product           @relation(fields: [productId], references: [id])
   consumptions LotConsumption[]
   movements    InventoryMovement[]
+  assemblyOutput AssemblyRun?
+  assemblyConsumptions AssemblyConsumption[]
 
   @@index([productId, fechaCompra, createdAt])
   @@map("inventory_lots")
@@ -794,6 +824,7 @@ model InventoryMovement {
   productId   String       @map("product_id") @db.Uuid
   lotId       String?      @map("lot_id") @db.Uuid
   orderItemId String?      @map("order_item_id") @db.Uuid
+  assemblyId  String?      @map("assembly_id") @db.Uuid
   tipo        MovementType
   cantidad    Int
   costoUnitario Decimal?   @map("costo_unitario") @db.Decimal(14, 4)
@@ -803,10 +834,219 @@ model InventoryMovement {
 
   product Product       @relation(fields: [productId], references: [id])
   lot     InventoryLot? @relation(fields: [lotId], references: [id])
+  assembly AssemblyRun? @relation(fields: [assemblyId], references: [id])
 
   @@index([productId, createdAt])
   @@index([lotId])
+  @@index([assemblyId])
   @@map("inventory_movements")
+}
+
+// ---- Productos ensamblados -------------------------------------------------------------------
+// Un producto ensamblado es un Product normal (se vende por los flujos existentes). Su receta define qué
+// productos existentes consume cada unidad. El ensamble descuenta componentes (stock + lotes FIFO) y crea
+// un lote 'ensamble' del producto resultante; no existe un inventario paralelo.
+model ProductRecipe {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  productId        String   @unique @map("product_id") @db.Uuid
+  manoObraUnitaria Decimal  @default(0) @map("mano_obra_unitaria") @db.Decimal(12, 2)
+  notas            String?  @db.VarChar(500)
+  isActive         Boolean  @default(true) @map("is_active")
+  createdBy        String?  @map("created_by") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  product Product             @relation(fields: [productId], references: [id])
+  items   ProductRecipeItem[]
+  runs    AssemblyRun[]
+
+  @@map("product_recipes")
+}
+
+model ProductRecipeItem {
+  id                 String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  recipeId           String @map("recipe_id") @db.Uuid
+  componentProductId String @map("component_product_id") @db.Uuid
+  cantidad           Int
+
+  recipe    ProductRecipe @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  component Product      @relation(fields: [componentProductId], references: [id])
+
+  @@unique([recipeId, componentProductId])
+  @@index([componentProductId])
+  @@map("product_recipe_items")
+}
+
+enum AssemblyStatus {
+  aplicado
+  revertido
+}
+
+model AssemblyRun {
+  id               String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  recipeId         String         @map("recipe_id") @db.Uuid
+  productId        String         @map("product_id") @db.Uuid
+  cantidad         Int
+  estado           AssemblyStatus @default(aplicado)
+  manoObraUnitaria Decimal        @default(0) @map("mano_obra_unitaria") @db.Decimal(12, 2)
+  manoObraTotal    Decimal        @default(0) @map("mano_obra_total") @db.Decimal(15, 2)
+  costoComponentes Decimal        @map("costo_componentes") @db.Decimal(15, 2)
+  costoTotal       Decimal        @map("costo_total") @db.Decimal(15, 2)
+  costoUnitario    Decimal        @map("costo_unitario") @db.Decimal(14, 4)
+  outputLotId      String?        @unique @map("output_lot_id") @db.Uuid
+  recetaSnapshot   Json           @default("[]") @map("receta_snapshot")
+  claveIdempotencia String?       @unique @map("clave_idempotencia") @db.VarChar(80)
+  notas            String?        @db.VarChar(500)
+  createdBy        String?        @map("created_by") @db.Uuid
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  revertedAt       DateTime?      @map("reverted_at") @db.Timestamptz(3)
+  revertedBy       String?        @map("reverted_by") @db.Uuid
+  motivoReversion  String?        @map("motivo_reversion") @db.VarChar(500)
+
+  recipe       ProductRecipe         @relation(fields: [recipeId], references: [id])
+  product      Product               @relation(fields: [productId], references: [id])
+  outputLot    InventoryLot?         @relation(fields: [outputLotId], references: [id], onDelete: Restrict)
+  consumptions AssemblyConsumption[]
+  movements    InventoryMovement[]
+
+  @@index([productId, createdAt])
+  @@index([recipeId])
+  @@map("assembly_runs")
+}
+
+model AssemblyConsumption {
+  id                 String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  assemblyId         String  @map("assembly_id") @db.Uuid
+  componentProductId String  @map("component_product_id") @db.Uuid
+  lotId              String  @map("lot_id") @db.Uuid
+  cantidad           Int
+  costoUnitario      Decimal @map("costo_unitario") @db.Decimal(14, 4)
+  costoTotal         Decimal @map("costo_total") @db.Decimal(15, 2)
+
+  assembly  AssemblyRun   @relation(fields: [assemblyId], references: [id], onDelete: Cascade)
+  lot       InventoryLot  @relation(fields: [lotId], references: [id])
+  component Product       @relation(fields: [componentProductId], references: [id])
+
+  @@unique([assemblyId, lotId])
+  @@index([lotId])
+  @@map("assembly_consumptions")
+}
+
+// ---- Blog (SEO/GEO) ---------------------------------------------------------------------------
+// Estados: borrador → en_revision → aprobado → publicado ⇄ despublicado; rechazado. Un artículo de IA SIEMPRE
+// nace como borrador: aprobar y publicar son acciones humanas (CHECK en la base lo refuerza).
+model BlogCategory {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  nombre      String   @db.VarChar(120)
+  slug        String   @unique @db.VarChar(120)
+  descripcion String?  @db.VarChar(400)
+  orden       Int      @default(0)
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  articles BlogArticle[]
+  topics   BlogTopic[]
+
+  @@map("blog_categories")
+}
+
+model BlogArticle {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug             String    @unique @db.VarChar(120)
+  titulo           String    @db.VarChar(200)
+  resumen          String    @default("") @db.VarChar(400)
+  contenido        String    @default("")
+  metaTitulo       String?   @map("meta_titulo") @db.VarChar(70)
+  metaDescripcion  String?   @map("meta_descripcion") @db.VarChar(170)
+  imagenUrl        String?   @map("imagen_url") @db.VarChar(500)
+  imagenAlt        String?   @map("imagen_alt") @db.VarChar(200)
+  categoryId       String?   @map("category_id") @db.Uuid
+  autorNombre      String    @default("Equipo D'orella") @map("autor_nombre") @db.VarChar(120)
+  faq              Json      @default("[]")
+  relatedProductIds String[] @default([]) @map("related_product_ids") @db.Uuid
+  estado           String    @default("borrador") @db.VarChar(20)
+  origen           String    @default("manual") @db.VarChar(10)
+  proveedorIa      String?   @map("proveedor_ia") @db.VarChar(40)
+  generationRunId  String?   @map("generation_run_id") @db.Uuid
+  createdBy        String?   @map("created_by") @db.Uuid
+  updatedBy        String?   @map("updated_by") @db.Uuid
+  approvedBy       String?   @map("approved_by") @db.Uuid
+  approvedAt       DateTime? @map("approved_at") @db.Timestamptz(3)
+  rejectedBy       String?   @map("rejected_by") @db.Uuid
+  rejectedAt       DateTime? @map("rejected_at") @db.Timestamptz(3)
+  motivoRechazo    String?   @map("motivo_rechazo") @db.VarChar(500)
+  publishedAt      DateTime? @map("published_at") @db.Timestamptz(3)
+  unpublishedAt    DateTime? @map("unpublished_at") @db.Timestamptz(3)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  category BlogCategory?        @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  events   BlogArticleEvent[]
+  runs     BlogGenerationRun[]
+
+  @@index([estado, publishedAt(sort: Desc)])
+  @@index([categoryId])
+  @@map("blog_articles")
+}
+
+model BlogArticleEvent {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  articleId String   @map("article_id") @db.Uuid
+  actorId   String?  @map("actor_id") @db.Uuid
+  accion    String   @db.VarChar(40)
+  deEstado  String?  @map("de_estado") @db.VarChar(20)
+  aEstado   String?  @map("a_estado") @db.VarChar(20)
+  nota      String?  @db.VarChar(500)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  article BlogArticle @relation(fields: [articleId], references: [id], onDelete: Cascade)
+
+  @@index([articleId, createdAt])
+  @@map("blog_article_events")
+}
+
+model BlogTopic {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tema             String    @db.VarChar(200)
+  palabrasClave    String[]  @default([]) @map("palabras_clave")
+  instrucciones    String?   @db.VarChar(1000)
+  categoryId       String?   @map("category_id") @db.Uuid
+  isActive         Boolean   @default(true) @map("is_active")
+  ultimaGeneracion DateTime? @map("ultima_generacion") @db.Timestamptz(3)
+  ultimoIntento    DateTime? @map("ultimo_intento") @db.Timestamptz(3)
+  fallosSeguidos   Int       @default(0) @map("fallos_seguidos")
+  createdBy        String?   @map("created_by") @db.Uuid
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  category BlogCategory?       @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  runs     BlogGenerationRun[]
+
+  @@map("blog_topics")
+}
+
+model BlogGenerationRun {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tipo            String    @db.VarChar(12)
+  estado          String    @default("en_curso") @db.VarChar(12)
+  topicId         String?   @map("topic_id") @db.Uuid
+  articleId       String?   @map("article_id") @db.Uuid
+  proveedor       String    @db.VarChar(40)
+  modelo          String?   @db.VarChar(80)
+  tokensEstimados Int?      @map("tokens_estimados")
+  error           String?
+  motivoOmision   String?   @map("motivo_omision") @db.VarChar(200)
+  claveEjecucion  String    @unique @map("clave_ejecucion") @db.VarChar(120)
+  triggeredBy     String?   @map("triggered_by") @db.Uuid
+  startedAt       DateTime  @default(now()) @map("started_at") @db.Timestamptz(3)
+  finishedAt      DateTime? @map("finished_at") @db.Timestamptz(3)
+
+  topic   BlogTopic?   @relation(fields: [topicId], references: [id], onDelete: SetNull)
+  article BlogArticle? @relation(fields: [articleId], references: [id], onDelete: SetNull)
+
+  @@index([startedAt(sort: Desc)])
+  @@map("blog_generation_runs")
 }
 
 // Ajustes administrables (clave/valor) sin tocar código ni variables de entorno.
