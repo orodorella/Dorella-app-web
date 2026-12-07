@@ -6,6 +6,7 @@ import morgan from 'morgan';
 import { env } from './config/env.js';
 import { authMiddleware } from './middleware/auth.js';
 import { generalLimiter } from './middleware/rateLimiter.js';
+import { trustedClientIp } from './middleware/clientIp.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { success } from './utils/response.js';
 import authRoutes from './routes/auth.routes.js';
@@ -42,6 +43,7 @@ app.use(cors({
 app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
 app.use(morgan(env.NODE_ENV === 'production' ? 'combined' : 'dev'));
+app.use(trustedClientIp);
 app.use(generalLimiter);
 app.use(authMiddleware);
 

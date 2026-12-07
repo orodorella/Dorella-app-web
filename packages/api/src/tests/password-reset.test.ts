@@ -5,9 +5,11 @@ import bcrypt from 'bcryptjs';
 const { db, config, getUser } = vi.hoisted(() => ({
   db: {
     user: { findFirst: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
-    passwordResetToken: { updateMany: vi.fn(), create: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
+    passwordResetToken: { updateMany: vi.fn(), create: vi.fn(), findUnique: vi.fn(), update: vi.fn(), count: vi.fn() },
     refreshToken: { deleteMany: vi.fn(), create: vi.fn() },
+    emailVerificationToken: { updateMany: vi.fn() },
     $transaction: vi.fn(),
+    $queryRaw: vi.fn(),
   },
   config: {
     NODE_ENV: 'test', FRONTEND_URL: 'https://shop.example',
@@ -40,8 +42,11 @@ beforeEach(() => {
   config.EMAIL_FROM = 'accounts@example.com';
   vi.stubGlobal('fetch', fetchMock);
   fetchMock.mockResolvedValue({ ok: true });
-  db.user.findFirst.mockResolvedValue(makeUser());
-  db.$transaction.mockImplementation((operations) => Promise.all(operations));
+  db.user.findUnique.mockResolvedValue(makeUser());
+  db.passwordResetToken.updateMany.mockResolvedValue({ count: 1 });
+  db.passwordResetToken.count.mockResolvedValue(0);
+  db.emailVerificationToken.updateMany.mockResolvedValue({ count: 0 });
+  db.$transaction.mockImplementation((run) => run(db));
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
@@ -52,9 +57,10 @@ afterEach(() => {
 
 describe('Password recovery for Google and email accounts', () => {
   it.each(['google', 'email'])('sends a recovery link for an active %s account', async (provider) => {
-    db.user.findFirst.mockResolvedValue({ ...makeUser(), provider, passwordHash: provider === 'email' ? 'existing-hash' : null });
+    db.user.findUnique.mockResolvedValue({ ...makeUser(), provider, passwordHash: provider === 'email' ? 'existing-hash' : null });
     expect(await forgotPassword({ email: 'CUSTOMER@example.com' })).toEqual({ queued: true });
-    expect(db.user.findFirst.mock.calls[0][0].where.email).toEqual({ equals: 'customer@example.com', mode: 'insensitive' });
+    // Primero la cuenta escrita tal cual (puede haber duplicados antiguos) y después la normalizada.
+    expect(db.user.findUnique.mock.calls[0][0].where).toEqual({ email: 'CUSTOMER@example.com' });
     const [url, request] = fetchMock.mock.calls[0];
     expect(url).toBe('https://api.resend.com/emails');
     const body = JSON.parse(request.body);
@@ -67,13 +73,15 @@ describe('Password recovery for Google and email accounts', () => {
     expect(stored.tokenHash).not.toBe(link[1]);
     expect(stored.expiresAt.getTime() - Date.now()).toBeGreaterThan(3_590_000);
     expect(stored.expiresAt.getTime() - Date.now()).toBeLessThanOrEqual(3_600_000);
-    expect(db.passwordResetToken.updateMany).toHaveBeenCalledWith({
-      where: { userId: 'user-1', usedAt: null }, data: { usedAt: expect.any(Date) },
-    });
+    // Cambio deliberado: pedir otro enlace ya no anula los anteriores (la ruta no exige sesión), y el enlace
+    // guarda el correo de la cuenta para que no sirva si la cuenta cambia de correo por otra vía.
+    expect(db.passwordResetToken.updateMany).not.toHaveBeenCalled();
+    expect(stored.accountEmail).toBe('customer@example.com');
   });
 
   it.each([null, { ...makeUser(), isActive: false }])('does not send or create tokens for missing/inactive accounts', async (user) => {
-    db.user.findFirst.mockResolvedValue(user);
+    db.user.findUnique.mockResolvedValue(user);
+    db.$queryRaw.mockResolvedValue([]);
     expect(await forgotPassword({ email: 'customer@example.com' })).toEqual({ queued: false });
     expect(fetchMock).not.toHaveBeenCalled();
     expect(db.passwordResetToken.create).not.toHaveBeenCalled();
@@ -92,11 +100,16 @@ describe('Password recovery for Google and email accounts', () => {
 
   it('allows a Google account to set a password, log in with it, and keep Google access', async () => {
     const user = makeUser();
-    const token = { id: 'reset-1', userId: user.id, user, usedAt: null as Date | null, expiresAt: new Date(Date.now() + 60_000) };
+    const token = { id: 'reset-1', userId: user.id, user, accountEmail: user.email, usedAt: null as Date | null, expiresAt: new Date(Date.now() + 60_000) };
     db.passwordResetToken.findUnique.mockResolvedValue(token);
     db.user.findUnique.mockImplementation(async () => user);
     db.user.update.mockImplementation(async ({ data }) => Object.assign(user, data));
-    db.passwordResetToken.update.mockImplementation(async ({ data }) => Object.assign(token, data));
+    db.passwordResetToken.updateMany.mockImplementation(async ({ where, data }) => {
+      if (where.id !== token.id) return { count: 0 };
+      if (token.usedAt) return { count: 0 };
+      Object.assign(token, data);
+      return { count: 1 };
+    });
     expect(await login(user.email, 'NewPassword123!')).toEqual({ error: 'OAUTH_USER' });
     expect(await resetPassword({ token: 'test-token', password: 'NewPassword123!' })).toEqual({ success: true });
     expect(await bcrypt.compare('NewPassword123!', user.passwordHash!)).toBe(true);
@@ -108,7 +121,10 @@ describe('Password recovery for Google and email accounts', () => {
     });
     expect(await login(user.email, 'NewPassword123!')).toHaveProperty('accessToken');
     expect(await login(user.email, 'WrongPassword')).toEqual({ error: 'INVALID_CREDENTIALS' });
-    getUser.mockResolvedValue({ data: { user: { email: user.email } }, error: null });
+    getUser.mockResolvedValue({ data: { user: {
+      email: user.email, email_confirmed_at: new Date().toISOString(),
+      identities: [{ provider: 'google', identity_data: { email: user.email, email_verified: true } }],
+    } }, error: null });
     expect(await googleOAuth('supabase-test-token', user.email, user.nombre)).toHaveProperty('accessToken');
     expect(await resetPassword({ token: 'test-token', password: 'AnotherPassword!' })).toEqual({ error: 'INVALID_OR_EXPIRED_TOKEN' });
     expect(db.user.update).toHaveBeenCalledOnce();

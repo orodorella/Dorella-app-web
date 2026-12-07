@@ -9,6 +9,7 @@ export interface AuthUser {
   email: string;
   role: Role;
   tier: Tier;
+  sessionVersion: number;
 }
 
 declare global {
@@ -36,10 +37,11 @@ export async function authMiddleware(req: Request, _res: Response, next: NextFun
     const payload = jwt.verify(token, env.JWT_SECRET, { algorithms: ['HS256'] }) as jwt.JwtPayload;
     const user = await prisma.user.findUnique({
       where: { id: payload.sub as string },
-      select: { id: true, email: true, role: true, tier: true, isActive: true },
+      select: { id: true, email: true, role: true, tier: true, isActive: true, sessionVersion: true },
     });
 
-    if (!user || !user.isActive) {
+    // Los tokens emitidos antes de este cambio no traen `sv` y equivalen a la versión 0.
+    if (!user || !user.isActive || (payload.sv ?? 0) !== (user.sessionVersion ?? 0)) {
       req.user = null;
       next();
       return;
@@ -50,6 +52,7 @@ export async function authMiddleware(req: Request, _res: Response, next: NextFun
       email: user.email,
       role: user.role as Role,
       tier: user.tier as Tier,
+      sessionVersion: user.sessionVersion ?? 0,
     };
   } catch {
     req.user = null;

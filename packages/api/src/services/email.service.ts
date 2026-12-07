@@ -1,4 +1,5 @@
 import { env } from '../config/env.js';
+import { displayName } from './security-email.service.js';
 
 type PasswordResetEmailInput = {
   to: string;
@@ -39,7 +40,7 @@ export async function sendPasswordResetEmail({ to, nombre, resetUrl }: PasswordR
 
   const from = getEmailFrom();
   const subject = "Restablece tu contraseña en D'orella";
-  const safeName = nombre.trim() || 'cliente';
+  const safeName = displayName(nombre);
   const text = [
     `Hola ${safeName},`,
     '',
@@ -192,11 +193,11 @@ export async function sendSensitiveUserChangeCodeEmail({
     'Se solicitó un cambio sensible de usuario en Dorella.',
     '',
     `Código de autorización: ${code}`,
-    `Usuario objetivo: ${targetUserName} (${targetUserEmail})`,
+    `Usuario objetivo: ${displayName(targetUserName)} (${targetUserEmail})`,
     `Cambio solicitado: ${changeTypeLabel}`,
     `Valor actual: ${previousValueLabel}`,
     `Nuevo valor: ${requestedValueLabel}`,
-    `Solicitado por: ${requestedByName}`,
+    `Solicitado por: ${displayName(requestedByName)}`,
     `Vigencia: ${expiresInMinutes} minutos`,
     '',
     'Si no reconoces esta solicitud, ignora este correo.',
@@ -243,7 +244,7 @@ export async function sendSensitiveUserChangeCodeEmail({
                       <table role="presentation" width="100%" cellPadding="0" cellSpacing="0" border="0" style="border-collapse:collapse;">
                         <tr>
                           <td style="padding:0 0 10px; font-size:14px; color:#6f6668;">Usuario objetivo</td>
-                          <td style="padding:0 0 10px; font-size:14px; color:#24181a; text-align:right;">${escapeHtml(targetUserName)} (${escapeHtml(targetUserEmail)})</td>
+                          <td style="padding:0 0 10px; font-size:14px; color:#24181a; text-align:right;">${escapeHtml(displayName(targetUserName))} (${escapeHtml(targetUserEmail)})</td>
                         </tr>
                         <tr>
                           <td style="padding:0 0 10px; font-size:14px; color:#6f6668;">Cambio solicitado</td>
@@ -259,7 +260,7 @@ export async function sendSensitiveUserChangeCodeEmail({
                         </tr>
                         <tr>
                           <td style="padding:0 0 10px; font-size:14px; color:#6f6668;">Solicitado por</td>
-                          <td style="padding:0 0 10px; font-size:14px; color:#24181a; text-align:right;">${escapeHtml(requestedByName)}</td>
+                          <td style="padding:0 0 10px; font-size:14px; color:#24181a; text-align:right;">${escapeHtml(displayName(requestedByName))}</td>
                         </tr>
                         <tr>
                           <td style="padding:0; font-size:14px; color:#6f6668;">Vigencia</td>
