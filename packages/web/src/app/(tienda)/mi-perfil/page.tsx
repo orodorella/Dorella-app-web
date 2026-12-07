@@ -96,7 +96,7 @@ export default function MiPerfilPage() {
       const emailChanged = (rest.email || '').trim().toLowerCase() !== (user?.email || '').toLowerCase();
       const saved = await updateProfile(emailChanged && passwordActual ? { ...rest, passwordActual } : rest);
       showToast(saved.pendingEmail
-        ? `Te enviamos un correo a ${saved.pendingEmail} para confirmar el cambio. Tu correo actual sigue igual hasta entonces.`
+        ? `Te enviamos un correo a ${saved.pendingEmail} para confirmar el cambio. Tu correo actual sigue igual hasta entonces; al confirmarlo cerraremos todas las sesiones abiertas y tendrás que iniciar sesión de nuevo.`
         : 'Perfil actualizado');
       setEditingSection(null);
     } catch (error) {

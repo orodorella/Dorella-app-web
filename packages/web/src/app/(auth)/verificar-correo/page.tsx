@@ -13,7 +13,7 @@ const OPTIONS: Option[] = [
   {
     mode: 'keep_password',
     title: 'Recuerdo mi contraseña',
-    help: 'Elige esta opción solo si tú creaste esta cuenta con esa contraseña. Si alguien más te la dio, elige «Crear una contraseña nueva».',
+    help: 'Elige esta opción solo si tú creaste esta cuenta con esa contraseña. Si alguien más te la dio, elige «Crear una contraseña nueva». Cerramos las demás sesiones: tendrás que iniciar sesión de nuevo.',
   },
   {
     mode: 'new_password',
@@ -87,9 +87,10 @@ export default function VerificarCorreoPage() {
           ? { token, password }
           : { token, mode, ...(mode === 'keep_password' && { password }), ...(mode === 'new_password' && { newPassword }) },
       );
-      if (result.kind === 'email_changed') setDone('Listo: tu correo nuevo quedó confirmado. Ya puedes entrar con él.');
+      if (result.kind === 'email_changed') setDone('Listo: tu correo nuevo quedó confirmado. Por seguridad cerramos todas las sesiones abiertas de esta cuenta: inicia sesión de nuevo con tu correo nuevo.');
       else if (result.kind === 'already_verified') setDone('Esta cuenta ya estaba confirmada.');
       else if (result.mode === 'google_only') setDone('Cuenta confirmada. Entra con Google.');
+      else if (result.mode === 'keep_password') setDone('Cuenta confirmada. Por seguridad cerramos todas las sesiones abiertas de esta cuenta: inicia sesión de nuevo con tu contraseña o con Google.');
       else setDone('Cuenta confirmada. Ya puedes entrar con Google y con tu contraseña.');
     } catch (err) {
       const code = err instanceof ApiError ? err.code : '';
