@@ -209,8 +209,15 @@ export async function listPublishedCourses(userRole?: string, userTier?: Tier) {
     }
   }
 
+  // Respuesta pública: sin precio de desbloqueo ni conteo de accesos (datos internos).
   return courses.map((c) => ({
-    ...c,
+    id: c.id,
+    title: c.title,
+    slug: c.slug,
+    description: c.description,
+    imageUrl: c.imageUrl,
+    baseTier: c.baseTier,
+    order: c.order,
     totalModules: c._count.modules,
     totalVideos: totalVideosByCourse.get(c.id) || 0,
     totalDuration: totalDurationByCourse.get(c.id) || 0,
@@ -260,37 +267,36 @@ export async function getCourseDetail(slug: string, userId?: string, userRole?: 
     })),
   }));
 
-  return { ...course, modules, hasAccess, watchedCount, totalVideos };
+  const { unlockPrice: _unlockPrice, ...publicCourse } = course;
+  return { ...publicCourse, modules, hasAccess, watchedCount, totalVideos };
 }
 
 // ── Public: Video progress ──────────────────────────────────────────
+
+/**
+ * Marca un video como visto solo si existe, su curso está activo y el usuario
+ * tiene acceso a ese curso. Devuelve 'not_found' | 'forbidden' | el progreso.
+ */
+export async function markVideoWatchedChecked(
+  userId: string,
+  userRole: string | undefined,
+  userTier: Tier | undefined,
+  videoId: string
+) {
+  const video = await prisma.video.findUnique({
+    where: { id: videoId },
+    select: { id: true, module: { select: { course: { select: { isActive: true, baseTier: true } } } } },
+  });
+  const course = video?.module.course;
+  if (!video || !course || (!course.isActive && userRole !== 'admin')) return 'not_found' as const;
+  if (!canAccessCourse(userRole, userTier, course)) return 'forbidden' as const;
+  return markVideoWatched(userId, video.id);
+}
 
 export async function markVideoWatched(userId: string, videoId: string) {
   return prisma.userVideoProgress.upsert({
     where: { userId_videoId: { userId, videoId } },
     update: { watched: true, watchedAt: new Date() },
     create: { userId, videoId, watched: true, watchedAt: new Date() },
-  });
-}
-
-// ── Public: Unlock course ───────────────────────────────────────────
-
-export async function hasCourseAccess(userId: string, courseId: string) {
-  const access = await prisma.userCourseAccess.findUnique({
-    where: { userId_courseId: { userId, courseId } },
-  });
-  return !!access;
-}
-
-export async function grantCourseAccess(userId: string, courseId: string, orderId: string) {
-  return prisma.userCourseAccess.create({
-    data: { userId, courseId, orderId },
-  });
-}
-
-export async function getCourseForUnlock(courseId: string) {
-  return prisma.course.findUnique({
-    where: { id: courseId },
-    select: { id: true, title: true, slug: true, unlockPrice: true, baseTier: true, isActive: true },
   });
 }

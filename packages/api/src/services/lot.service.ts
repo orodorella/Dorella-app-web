@@ -29,14 +29,14 @@ const MAX_UNITS = 1_000_000;
 // Las transacciones de costeo/compra esperan bloqueos de fila y hacen varias idas a la base (pedidos mayoristas
 // de 50-100 líneas, envíos duplicados): los límites por defecto de Prisma (maxWait 2 s, timeout 5 s) no alcanzan
 // (hallado en pruebas con Postgres real; mismo problema que documenta inventory-stock.ts).
-const COSTING_TX = { timeout: 30_000, maxWait: 10_000 } as const;
+export const COSTING_TX = { timeout: 30_000, maxWait: 10_000 } as const;
 
 /**
  * Serializa TODO el costeo/restitución de lotes: un único bloqueo consultivo de transacción.
  * Evita que dos sincronizaciones simultáneas (pago + dashboard) costeen dos veces la misma línea
  * y elimina el riesgo de interbloqueo entre costeo y restitución (ambos toman este bloqueo primero).
  */
-async function lockCosting(tx: Prisma.TransactionClient): Promise<void> {
+export async function lockCosting(tx: Prisma.TransactionClient): Promise<void> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('dorella:fifo-costing'))`;
 }
 
@@ -178,6 +178,8 @@ export async function adjustLot(lotId: string, input: { cantidadRestante: unknow
   if (!Number.isInteger(nueva) || nueva < 0) throw new LotError('VALIDATION_ERROR', 'La cantidad restante debe ser un entero mayor o igual a 0');
   if (!motivo || motivo.length < 3) throw new LotError('VALIDATION_ERROR', 'El motivo del ajuste es obligatorio');
   return prisma.$transaction(async (tx) => {
+    // Mismo bloqueo global que ensamblar/costear: evita interbloqueos con los ensambles.
+    await lockCosting(tx);
     const rows = await tx.$queryRaw<Array<{ id: string; product_id: string; cantidad: number; restante: number; costo: unknown }>>`
       SELECT id, product_id, cantidad, cantidad_restante AS restante, costo_unitario_efectivo AS costo FROM inventory_lots WHERE id = ${lotId}::uuid FOR UPDATE`;
     const lot = rows[0];
@@ -185,7 +187,13 @@ export async function adjustLot(lotId: string, input: { cantidadRestante: unknow
     if (nueva > lot.cantidad) throw new LotError('VALIDATION_ERROR', `No puede superar la cantidad comprada (${lot.cantidad})`);
     // Lo consumido por órdenes activas puede volver al lote si se cancelan: el ajuste debe dejarles espacio.
     const activos = await tx.lotConsumption.aggregate({ where: { lotId, reversedAt: null }, _sum: { cantidad: true } });
-    const consumido = activos._sum.cantidad ?? 0;
+    // Lo consumido por ensambles aplicados también puede volver al lote si se revierten.
+    const enEnsambles = await tx.assemblyConsumption.aggregate({ where: { lotId, assembly: { estado: 'aplicado' } }, _sum: { cantidad: true } });
+    const consumido = (activos._sum.cantidad ?? 0) + (enEnsambles._sum.cantidad ?? 0);
+    const delta0 = nueva - lot.restante;
+    if (delta0 > 0 && await tx.assemblyRun.count({ where: { outputLotId: lotId, estado: 'revertido' } })) {
+      throw new LotError('VALIDATION_ERROR', 'Este lote pertenece a un ensamble revertido; no se puede aumentar', 409);
+    }
     if (nueva + consumido > lot.cantidad) {
       throw new LotError('VALIDATION_ERROR', `Hay ${consumido} unidades consumidas por órdenes activas; el máximo ajustable es ${lot.cantidad - consumido}`, 409);
     }

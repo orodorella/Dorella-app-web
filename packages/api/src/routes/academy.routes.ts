@@ -4,6 +4,7 @@ import * as academyService from '../services/academy.service.js';
 import { success, error } from '../utils/response.js';
 
 const router: IRouter = Router();
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // ── Public: Course catalog ──────────────────────────────────────────
 
@@ -34,105 +35,16 @@ router.get('/courses/:slug', requireAuth, async (req, res, next) => {
   }
 });
 
-// ── Unlock course (payment) ─────────────────────────────────────────
-
-router.post('/courses/:id/unlock', requireAuth, async (req, res, next) => {
-  try {
-    const userId = (req as any).user?.id;
-    const courseId = req.params.id as string;
-    const course = await academyService.getCourseForUnlock(courseId);
-    if (!course || !course.isActive) {
-      error(res, 404, 'NOT_FOUND', 'Curso no encontrado');
-      return;
-    }
-
-    const hasAccess = await academyService.hasCourseAccess(userId, course.id);
-    if (hasAccess) {
-      error(res, 400, 'ALREADY_ACCESS', 'Ya tienes acceso a este curso');
-      return;
-    }
-
-    // Create an order for the unlock
-    const { prisma } = await import('../config/db.js');
-    const orderNumber = `ACD-${Date.now().toString(36).toUpperCase()}`;
-    const buyer = await prisma.user.findUnique({
-      where: { id: userId },
-      select: { nombre: true, apellido: true, telefono: true, email: true },
-    });
-    if (!buyer) {
-      error(res, 404, 'USER_NOT_FOUND', 'Usuario no encontrado');
-      return;
-    }
-
-    const order = await prisma.order.create({
-      data: {
-        orderNumber,
-        userId,
-        status: 'pending',
-        tierAtPurchase: (req as any).user?.tier,
-        descuentoAplicado: 0,
-        subtotal: course.unlockPrice,
-        total: course.unlockPrice,
-        direccionEnvio: {},
-        notas: `Desbloqueo curso: ${course.title}`,
-        compradorNombre: buyer.nombre,
-        compradorApellido: buyer.apellido,
-        compradorTelefono: buyer.telefono ?? '',
-        compradorEmail: buyer.email,
-        origen: 'tienda',
-        items: {
-          create: {
-            productId: course.id, // reused FK for academy unlock
-            sku: `ACD-${course.slug}`,
-            nombreProducto: `Acceso: ${course.title}`,
-            cantidad: 1,
-            precioUnitario: course.unlockPrice,
-            precioBaseSnapshot: 0,
-            subtotal: course.unlockPrice,
-          },
-        },
-      },
-      include: { items: true },
-    });
-
-    success(res, { orderId: order.id, orderNumber: order.orderNumber, total: Number(order.total) }, 201);
-  } catch (err) {
-    next(err);
-  }
-});
-
-// ── Confirm unlock (called after payment confirmation) ──────────────
-
-router.post('/courses/:id/confirm-unlock', requireAuth, async (req, res, next) => {
-  try {
-    const userId = (req as any).user?.id;
-    const courseId = req.params.id as string;
-    const { orderId } = req.body;
-
-    if (!orderId) {
-      error(res, 400, 'VALIDATION', 'orderId es requerido');
-      return;
-    }
-
-    const course = await academyService.getCourseForUnlock(courseId);
-    if (!course) { error(res, 404, 'NOT_FOUND', 'Curso no encontrado'); return; }
-
-    // Verify order belongs to user and is paid
-    const { prisma } = await import('../config/db.js');
-    const order = await prisma.order.findFirst({
-      where: { id: orderId, userId, status: { not: 'cancelled' } },
-    });
-    if (!order) {
-      error(res, 404, 'ORDER_NOT_FOUND', 'Orden no encontrada');
-      return;
-    }
-
-    await academyService.grantCourseAccess(userId, course.id, orderId);
-    success(res, { access: true });
-  } catch (err) {
-    next(err);
-  }
-});
+// ── Compra individual de cursos: DESHABILITADA ──────────────────────
+// La compra de cursos no hace parte del alcance de Academia (el acceso depende
+// del nivel del cliente). Estas rutas antes creaban pedidos y concedían acceso
+// sin comprobar pago; se cierran sin borrar datos (user_course_accesses y los
+// pedidos ACD-* existentes se conservan). Ningún consumidor las usaba.
+const unlockDisabled = (_req: import('express').Request, res: import('express').Response) => {
+  error(res, 410, 'UNLOCK_DISABLED', 'La compra individual de cursos no está disponible');
+};
+router.post('/courses/:id/unlock', requireAuth, unlockDisabled);
+router.post('/courses/:id/confirm-unlock', requireAuth, unlockDisabled);
 
 // ── Video progress ──────────────────────────────────────────────────
 
@@ -140,7 +52,12 @@ router.put('/videos/:id/progress', requireAuth, async (req, res, next) => {
   try {
     const userId = (req as any).user?.id;
     const videoId = req.params.id as string;
-    const progress = await academyService.markVideoWatched(userId, videoId);
+    const userRole = (req as any).user?.role;
+    const userTier = userRole === 'admin' ? 'gran_mayor' : (req as any).user?.tier;
+    if (!UUID_RE.test(videoId)) { error(res, 404, 'NOT_FOUND', 'Video no encontrado'); return; }
+    const progress = await academyService.markVideoWatchedChecked(userId, userRole, userTier, videoId);
+    if (progress === 'not_found') { error(res, 404, 'NOT_FOUND', 'Video no encontrado'); return; }
+    if (progress === 'forbidden') { error(res, 403, 'FORBIDDEN', 'No tienes acceso a este curso'); return; }
     success(res, progress);
   } catch (err) {
     next(err);
