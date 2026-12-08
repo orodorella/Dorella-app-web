@@ -24,6 +24,11 @@ import adminFinanceRoutes from './routes/admin/finance.routes.js';
 import adminExpensesRoutes from './routes/admin/expenses.routes.js';
 import adminAcademyRoutes from './routes/admin/academy.routes.js';
 import academyRoutes from './routes/academy.routes.js';
+import adminCatalogRoutes from './routes/admin/catalog.routes.js';
+import adminAssemblyRoutes from './routes/admin/assembly.routes.js';
+import adminBlogRoutes from './routes/admin/blog.routes.js';
+import blogPublicRoutes from './routes/blog-public.routes.js';
+import { startBlogGenerationWorker } from './services/blog-generation.service.js';
 import catalogRoutes from './routes/catalog.routes.js';
 import paymentsRoutes from './routes/payments.routes.js';
 import { startReservationCleanup } from './services/inventory-reservation.service.js';
@@ -54,6 +59,9 @@ app.get('/api/health', (_req, res) => {
 app.use('/api/auth', authRoutes);
 app.use('/api/products', productsRoutes);
 app.use('/api/categories', categoriesRoutes);
+app.use('/api/admin/ensamblados', adminAssemblyRoutes);
+app.use('/api/admin/blog', adminBlogRoutes);
+app.use('/api/blog', blogPublicRoutes);
 app.use('/api/admin/products', adminProductsRoutes);
 app.use('/api/admin/categories', adminCategoriesRoutes);
 app.use('/api/orders', ordersRoutes);
@@ -66,6 +74,7 @@ app.use('/api/admin/finance', adminFinanceRoutes);
 app.use('/api/admin/expenses', adminExpensesRoutes);
 app.use('/api/admin/academy', adminAcademyRoutes);
 app.use('/api/academy', academyRoutes);
+app.use('/api/admin/catalogos', adminCatalogRoutes);
 app.use('/api/catalogos', catalogRoutes);
 app.use('/api/payments', paymentsRoutes);
 
@@ -76,6 +85,8 @@ app.listen(env.PORT, () => {
   startReservationCleanup();
   // Costeo FIFO automático de pedidos pagados (idempotente, con reintentos); no depende de abrir reportes.
   startFifoCostingWorker();
+  // Generación programada de BORRADORES del blog: solo con BLOG_GENERATION_WORKER=true.
+  startBlogGenerationWorker();
 });
 
 export default app;

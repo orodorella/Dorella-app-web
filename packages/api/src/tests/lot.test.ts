@@ -15,6 +15,8 @@ const db = vi.hoisted(() => {
     inventoryMovement: { create: vi.fn() },
     product: { update: vi.fn() },
     auditLog: { create: vi.fn() },
+    assemblyConsumption: { aggregate: vi.fn(async () => ({ _sum: { cantidad: null } })) },
+    assemblyRun: { count: vi.fn(async () => 0) },
     $queryRaw: vi.fn(),
     $executeRaw: vi.fn(async () => 1),
   };

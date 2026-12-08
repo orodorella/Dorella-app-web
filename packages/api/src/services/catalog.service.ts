@@ -1,241 +1,290 @@
+import { canOwnCatalogs } from './catalog-access.js';
+import { randomBytes } from 'node:crypto';
+import type { Prisma } from '@prisma/client';
 import type { Tier } from 'shared/src/types/user.js';
 import { prisma } from '../config/db.js';
 import { calculatePrice } from './pricing.service.js';
+import { resolveCatalogPrice, type PriceRule, type PriceSource } from './catalog-pricing.js';
+
+export class CatalogError extends Error {
+  constructor(public readonly status: number, public readonly code: string, message: string) {
+    super(message);
+  }
+}
+
+/** Alcance de quien administra: un propietario (solo lo suyo) o administración (todo). */
+export interface Scope { userId: string; all: boolean }
+
+export interface CatalogConfig {
+  negocio?: string;
+  logo_url?: string | null;
+  color_principal?: string;
+  color_secundario?: string;
+  plantilla?: 'clasico' | 'editorial' | 'minimal';
+  whatsapp?: string;
+  mostrar_precios?: boolean;
+  /** Heredado: con 'personalizado' se respeta el valor fijo antiguo por producto. */
+  modo_precios?: 'detal' | 'personalizado';
+}
 
 function slugify(str: string): string {
-  return str
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/(^-|-$)/g, '');
+  return str.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
 }
 
+/**
+ * Slug público: nombre + sufijo aleatorio. Así un enlace compartido no pasa a otro
+ * propietario si alguien borra su catálogo y crea otro con el mismo nombre, ni se
+ * puede adivinar por el nombre.
+ */
 async function uniqueSlug(base: string): Promise<string> {
-  let slug = slugify(base);
-  let existing = await prisma.catalogo.findUnique({ where: { slug } });
-  let counter = 2;
-  while (existing) {
-    slug = `${slugify(base)}-${counter}`;
-    existing = await prisma.catalogo.findUnique({ where: { slug } });
-    counter++;
+  const root = slugify(base).slice(0, 60).replace(/-+$/, '') || 'catalogo';
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const slug = `${root}-${randomBytes(3).toString('hex')}`;
+    if (!(await prisma.catalogo.findUnique({ where: { slug }, select: { id: true } }))) return slug;
   }
-  return slug;
+  throw new CatalogError(500, 'SLUG_UNAVAILABLE', 'No se pudo generar el enlace del catálogo');
 }
+
+const INTERNAL_FIELDS = ['deactivatedBy', 'deactivatedAt'] as const;
+/** El propietario no recibe quién ni cuándo desactivó su catálogo (datos internos de administración). */
+export function forOwner<T extends Record<string, unknown>>(row: T, scope: Scope): T {
+  if (scope.all) return row;
+  const copy: Record<string, unknown> = { ...row };
+  for (const f of INTERNAL_FIELDS) delete copy[f];
+  return copy as T;
+}
+
+const where = (id: string, scope: Scope) => (scope.all ? { id } : { id, userId: scope.userId });
+
+async function loadScoped(id: string, scope: Scope) {
+  const catalogo = await prisma.catalogo.findFirst({ where: where(id, scope) });
+  if (!catalogo) throw new CatalogError(404, 'NOT_FOUND', 'Catálogo no encontrado');
+  return catalogo;
+}
+
+async function assertProductsExist(productIds: string[]) {
+  const unique = [...new Set(productIds)];
+  if (unique.length === 0) return unique;
+  const found = await prisma.product.count({ where: { id: { in: unique }, isActive: true } });
+  if (found !== unique.length) throw new CatalogError(400, 'PRODUCT_NOT_FOUND', 'Algún producto no existe o está inactivo');
+  return unique;
+}
+
+// ── Crear / editar ──────────────────────────────────────────────────
 
 interface CreateInput {
   nombre: string;
-  configuracion: {
-    negocio: string;
-    logo_url?: string | null;
-    color_principal?: string;
-    mostrar_precios?: boolean;
-    modo_precios?: 'detal' | 'personalizado';
-  };
+  configuracion: Required<Pick<CatalogConfig, 'negocio' | 'whatsapp' | 'color_principal' | 'color_secundario' | 'plantilla' | 'mostrar_precios'>>;
   includeAllProducts?: boolean;
   productIds?: string[];
+  ownerId?: string;
 }
 
-export async function createCatalogo(userId: string, input: CreateInput) {
+export async function createCatalogo(scope: Scope, input: CreateInput) {
+  let ownerId = scope.userId;
+  if (input.ownerId && input.ownerId !== scope.userId) {
+    if (!scope.all) throw new CatalogError(403, 'FORBIDDEN', 'No puedes crear catálogos para otro usuario');
+    const owner = await prisma.user.findUnique({ where: { id: input.ownerId }, select: { id: true, isActive: true, role: true, tier: true } });
+    if (!owner || !owner.isActive) throw new CatalogError(400, 'OWNER_NOT_FOUND', 'El propietario no existe o está inactivo');
+    if (!canOwnCatalogs(owner)) throw new CatalogError(400, 'OWNER_NOT_ELIGIBLE', 'Los catálogos personalizados son solo para clientes mayoristas');
+    ownerId = owner.id;
+  }
+
+  let productIds = input.productIds ?? [];
+  if (input.includeAllProducts) {
+    productIds = (await prisma.product.findMany({ where: { isActive: true }, select: { id: true }, orderBy: [{ nombre: 'asc' }, { sku: 'asc' }] })).map((p) => p.id);
+  } else {
+    productIds = await assertProductsExist(productIds);
+  }
   const slug = await uniqueSlug(input.nombre);
+
   return prisma.$transaction(async (tx) => {
     const catalogo = await tx.catalogo.create({
-      data: {
-        userId,
-        nombre: input.nombre,
-        slug,
-        configuracion: input.configuracion,
-      },
+      data: { userId: ownerId, nombre: input.nombre, slug, configuracion: input.configuracion as unknown as Prisma.InputJsonValue },
     });
-
-    let productIds = input.productIds ?? [];
-
-    if (input.includeAllProducts) {
-      const activeProducts = await tx.product.findMany({
-        where: { isActive: true },
-        select: { id: true },
-        orderBy: [{ nombre: 'asc' }, { sku: 'asc' }],
-      });
-
-      productIds = activeProducts.map((product) => product.id);
-    }
-
     if (productIds.length > 0) {
-      await tx.catalogoProducto.createMany({
-        data: productIds.map((productId, index) => ({
-          catalogoId: catalogo.id,
-          productId,
-          orden: index,
-        })),
-        skipDuplicates: true,
-      });
+      await tx.catalogoProducto.createMany({ data: productIds.map((productId, index) => ({ catalogoId: catalogo.id, productId, orden: index })), skipDuplicates: true });
     }
-
-    return tx.catalogo.findUniqueOrThrow({
-      where: { id: catalogo.id },
-      include: { _count: { select: { productos: true } } },
-    });
+    return tx.catalogo.findUniqueOrThrow({ where: { id: catalogo.id }, include: { _count: { select: { productos: true } } } });
   });
 }
 
-export async function updateCatalogo(catalogoId: string, userId: string, input: { nombre?: string; configuracion?: Record<string, unknown> }) {
-  const catalogo = await prisma.catalogo.findFirst({ where: { id: catalogoId, userId } });
-  if (!catalogo) return null;
-
-  const data: Record<string, unknown> = { updatedAt: new Date() };
+export async function updateCatalogo(id: string, scope: Scope, input: { nombre?: string; configuracion?: Record<string, unknown> }) {
+  const catalogo = await loadScoped(id, scope);
+  const data: Prisma.CatalogoUpdateInput = {};
   if (input.nombre) data.nombre = input.nombre;
   if (input.configuracion) {
-    data.configuracion = { ...(catalogo.configuracion as Record<string, unknown>), ...input.configuracion };
+    data.configuracion = { ...(catalogo.configuracion as Record<string, unknown>), ...input.configuracion } as Prisma.InputJsonValue;
   }
-
-  return prisma.catalogo.update({
-    where: { id: catalogoId },
-    data,
-    include: { _count: { select: { productos: true } } },
-  });
+  return prisma.catalogo.update({ where: { id }, data, include: { _count: { select: { productos: true } } } });
 }
 
-export async function deleteCatalogo(catalogoId: string, userId: string) {
-  const catalogo = await prisma.catalogo.findFirst({ where: { id: catalogoId, userId } });
-  if (!catalogo) return null;
-  await prisma.catalogo.delete({
-    where: { id: catalogoId },
-  });
-
-  return { id: catalogoId };
-}
-
-export async function toggleCatalogo(catalogoId: string, userId: string) {
-  const catalogo = await prisma.catalogo.findFirst({ where: { id: catalogoId, userId } });
-  if (!catalogo) return null;
-  return prisma.catalogo.update({
-    where: { id: catalogoId },
-    data: { activo: !catalogo.activo, updatedAt: new Date() },
-  });
-}
-
-export async function addProductos(catalogoId: string, userId: string, productos: Array<{ productId: string; precioPersonalizado?: number | null }>) {
-  const catalogo = await prisma.catalogo.findFirst({ where: { id: catalogoId, userId } });
-  if (!catalogo) return null;
-
-  const maxOrden = await prisma.catalogoProducto.aggregate({
-    where: { catalogoId },
-    _max: { orden: true },
-  });
-  let nextOrden = (maxOrden._max.orden ?? -1) + 1;
-
-  const existing = await prisma.catalogoProducto.findMany({
-    where: { catalogoId, productId: { in: productos.map((p) => p.productId) } },
-    select: { productId: true },
-  });
-  const existingIds = new Set(existing.map((e) => e.productId));
-  const toCreate = productos.filter((p) => !existingIds.has(p.productId));
-  const toUpdate = productos.filter((p) => existingIds.has(p.productId));
-
-  await Promise.all(toUpdate.map((p) => prisma.catalogoProducto.update({
-    where: { catalogoId_productId: { catalogoId, productId: p.productId } },
-    data: { precioPersonalizado: p.precioPersonalizado ?? null },
-  })));
-
-  let created: Awaited<ReturnType<typeof prisma.catalogoProducto.findMany>> = [];
-  if (toCreate.length > 0) {
-    const data = toCreate.map((p) => ({
-      catalogoId,
-      productId: p.productId,
-      precioPersonalizado: p.precioPersonalizado ?? null,
-      orden: nextOrden++,
-    }));
-    await prisma.catalogoProducto.createMany({ data, skipDuplicates: true });
-    created = await prisma.catalogoProducto.findMany({
-      where: { catalogoId, productId: { in: toCreate.map((p) => p.productId) } },
-    });
+export async function deleteCatalogo(id: string, scope: Scope) {
+  const catalogo = await loadScoped(id, scope);
+  if (!scope.all && !catalogo.activo && catalogo.deactivatedBy && catalogo.deactivatedBy !== catalogo.userId) {
+    throw new CatalogError(403, 'CATALOG_LOCKED', 'La administración desactivó este catálogo; contáctala para eliminarlo');
   }
-
-  await prisma.catalogo.update({ where: { id: catalogoId }, data: { updatedAt: new Date() } });
-  return created;
+  await prisma.catalogo.delete({ where: { id } });
+  return { id };
 }
 
-export async function removeProducto(catalogoId: string, userId: string, productId: string) {
-  const catalogo = await prisma.catalogo.findFirst({ where: { id: catalogoId, userId } });
-  if (!catalogo) return null;
-  return prisma.catalogoProducto.deleteMany({ where: { catalogoId, productId } });
+/**
+ * Activa/desactiva. Un propietario no puede reactivar un catálogo que desactivó
+ * la administración (deactivatedBy distinto de él).
+ */
+export async function toggleCatalogo(id: string, scope: Scope, actorId: string) {
+  const catalogo = await loadScoped(id, scope);
+  if (catalogo.activo) {
+    return prisma.catalogo.update({ where: { id }, data: { activo: false, deactivatedAt: new Date(), deactivatedBy: actorId } });
+  }
+  if (!scope.all && catalogo.deactivatedBy && catalogo.deactivatedBy !== catalogo.userId) {
+    throw new CatalogError(403, 'CATALOG_LOCKED', 'La administración desactivó este catálogo; contáctala para reactivarlo');
+  }
+  return prisma.catalogo.update({ where: { id }, data: { activo: true, deactivatedAt: null, deactivatedBy: null } });
 }
 
-export async function reorderProductos(catalogoId: string, userId: string, orden: Array<{ productId: string; orden: number }>) {
-  const catalogo = await prisma.catalogo.findFirst({ where: { id: catalogoId, userId } });
-  if (!catalogo) return null;
+/** Solo administración: deja el catálogo inactivo y bloqueado para su propietario (aunque él ya lo hubiera desactivado). */
+export async function lockCatalogo(id: string, scope: Scope, adminId: string) {
+  if (!scope.all) throw new CatalogError(403, 'FORBIDDEN', 'Solo administración puede bloquear un catálogo');
+  await loadScoped(id, scope);
+  return prisma.catalogo.update({ where: { id }, data: { activo: false, deactivatedAt: new Date(), deactivatedBy: adminId } });
+}
 
-  if (orden.length === 0) return true;
+export async function setLogo(id: string, scope: Scope, logoUrl: string) {
+  const catalogo = await loadScoped(id, scope);
+  return prisma.catalogo.update({ where: { id }, data: { configuracion: { ...(catalogo.configuracion as Record<string, unknown>), logo_url: logoUrl } as Prisma.InputJsonValue } });
+}
 
-  const values = orden.map((_, i) => `($${i * 2 + 1}::uuid, $${i * 2 + 2}::int)`).join(', ');
-  const params = orden.flatMap((item) => [item.productId, item.orden]);
-  await prisma.$executeRawUnsafe(
-    `UPDATE catalogo_productos AS cp SET orden = v.orden FROM (VALUES ${values}) AS v(product_id, orden) WHERE cp.catalogo_id = $${orden.length * 2 + 1}::uuid AND cp.product_id = v.product_id`,
-    ...params, catalogoId,
-  );
+// ── Productos del catálogo ──────────────────────────────────────────
+
+export async function addProductos(id: string, scope: Scope, productos: Array<{ productId: string }>) {
+  await loadScoped(id, scope);
+  const ids = await assertProductsExist(productos.map((p) => p.productId));
+  const existing = new Set((await prisma.catalogoProducto.findMany({ where: { catalogoId: id, productId: { in: ids } }, select: { productId: true } })).map((e) => e.productId));
+  const toCreate = ids.filter((pid) => !existing.has(pid));
+  if (toCreate.length === 0) return [];
+  const maxOrden = await prisma.catalogoProducto.aggregate({ where: { catalogoId: id }, _max: { orden: true } });
+  let next = (maxOrden._max.orden ?? -1) + 1;
+  await prisma.catalogoProducto.createMany({ data: toCreate.map((productId) => ({ catalogoId: id, productId, orden: next++ })), skipDuplicates: true });
+  return prisma.catalogoProducto.findMany({ where: { catalogoId: id, productId: { in: toCreate } } });
+}
+
+/** Agrega todos los productos activos que aún no estén en el catálogo (las reglas y la visibilidad existentes no cambian). */
+export async function addAllActiveProductos(id: string, scope: Scope) {
+  await loadScoped(id, scope);
+  const all = await prisma.product.findMany({ where: { isActive: true }, select: { id: true }, orderBy: [{ nombre: 'asc' }, { sku: 'asc' }] });
+  const created = await addProductos(id, scope, all.map((p) => ({ productId: p.id })));
+  return { added: created.length };
+}
+
+export async function removeProducto(id: string, scope: Scope, productId: string) {
+  await loadScoped(id, scope);
+  await prisma.$transaction([
+    prisma.catalogoProducto.deleteMany({ where: { catalogoId: id, productId } }),
+    // una regla de producto sin producto queda huérfana
+    prisma.catalogoPrecioRegla.deleteMany({ where: { catalogoId: id, alcance: 'producto', refId: productId } }),
+  ]);
+  return { removed: true };
+}
+
+export async function setVisibility(id: string, scope: Scope, productId: string, visible: boolean) {
+  await loadScoped(id, scope);
+  const res = await prisma.catalogoProducto.updateMany({ where: { catalogoId: id, productId }, data: { visible } });
+  if (res.count === 0) throw new CatalogError(404, 'NOT_FOUND', 'El producto no está en el catálogo');
+  return { productId, visible };
+}
+
+export async function reorderProductos(id: string, scope: Scope, orden: Array<{ productId: string; orden: number }>) {
+  await loadScoped(id, scope);
+  await prisma.$transaction(orden.map((item) => prisma.catalogoProducto.updateMany({ where: { catalogoId: id, productId: item.productId }, data: { orden: item.orden } })));
   return true;
 }
 
-export async function getCatalogos(userId: string) {
-  return prisma.catalogo.findMany({
-    where: { userId },
-    include: { _count: { select: { productos: true } } },
+// ── Reglas de precio ────────────────────────────────────────────────
+
+type EffectiveRule = PriceRule & { heredada: boolean };
+
+/** Reglas efectivas: las de la tabla más el valor fijo heredado como regla de producto (si aplica y no hay una explícita). */
+export async function getRules(id: string, scope: Scope) {
+  return rulesOf(await loadScoped(id, scope), true);
+}
+
+/** `withLegacy`: solo para mostrar en el editor; el cálculo de precios usa las reglas de la tabla + `legacyFixed`. */
+async function rulesOf(catalogo: { id: string; configuracion: Prisma.JsonValue }, withLegacy = false): Promise<EffectiveRule[]> {
+  const config = catalogo.configuracion as CatalogConfig;
+  const rows = await prisma.catalogoPrecioRegla.findMany({ where: { catalogoId: catalogo.id }, orderBy: { createdAt: 'asc' } });
+  const rules: EffectiveRule[] = rows.map((r) => ({ alcance: r.alcance as PriceRule['alcance'], refId: r.refId, tipo: r.tipo as PriceRule['tipo'], valor: Number(r.valor), heredada: false }));
+  if (withLegacy && config.modo_precios === 'personalizado') {
+    const explicit = new Set(rules.filter((r) => r.alcance === 'producto').map((r) => r.refId));
+    const legacy = await prisma.catalogoProducto.findMany({ where: { catalogoId: catalogo.id, precioPersonalizado: { not: null } }, select: { productId: true, precioPersonalizado: true } });
+    for (const l of legacy) if (!explicit.has(l.productId)) rules.push({ alcance: 'producto', refId: l.productId, tipo: 'fijo', valor: Number(l.precioPersonalizado), heredada: true });
+  }
+  return rules;
+}
+
+/** Reemplaza todas las reglas en una transacción; convierte y limpia los valores fijos heredados. */
+export async function replaceRules(id: string, scope: Scope, reglas: Array<{ alcance: PriceRule['alcance']; refId?: string; tipo: PriceRule['tipo']; valor: number }>) {
+  const catalogo = await loadScoped(id, scope);
+  const normalized = reglas.map((r) => ({ ...r, refId: r.alcance === 'catalogo' ? catalogo.id : (r.refId as string), valor: Math.round(r.valor * 100) / 100 }));
+
+  const keys = new Set<string>();
+  for (const r of normalized) {
+    const key = `${r.alcance}:${r.refId}`;
+    if (keys.has(key)) throw new CatalogError(400, 'DUPLICATE_RULE', 'Hay más de una regla para el mismo objetivo');
+    keys.add(key);
+  }
+  const productRefs = normalized.filter((r) => r.alcance === 'producto').map((r) => r.refId);
+  if (productRefs.length && (await prisma.catalogoProducto.count({ where: { catalogoId: id, productId: { in: productRefs } } })) !== productRefs.length) {
+    throw new CatalogError(400, 'PRODUCT_NOT_IN_CATALOG', 'Una regla apunta a un producto que no está en el catálogo');
+  }
+  const categoryRefs = normalized.filter((r) => r.alcance === 'categoria').map((r) => r.refId);
+  if (categoryRefs.length && (await prisma.category.count({ where: { id: { in: categoryRefs } } })) !== categoryRefs.length) {
+    throw new CatalogError(400, 'CATEGORY_NOT_FOUND', 'Una regla apunta a una categoría inexistente');
+  }
+
+  // Valores fijos heredados que el cliente no reenvió: se convierten aquí en reglas de producto
+  // (nunca se pierden en silencio).
+  if ((catalogo.configuracion as CatalogConfig).modo_precios === 'personalizado') {
+    const sent = new Set(normalized.filter((r) => r.alcance === 'producto').map((r) => r.refId));
+    const legacy = await prisma.catalogoProducto.findMany({ where: { catalogoId: id, precioPersonalizado: { gt: 0 } }, select: { productId: true, precioPersonalizado: true } });
+    for (const l of legacy) if (!sent.has(l.productId)) normalized.push({ alcance: 'producto', refId: l.productId, tipo: 'fijo', valor: Number(l.precioPersonalizado) });
+  }
+
+  await prisma.$transaction([
+    prisma.catalogoPrecioRegla.deleteMany({ where: { catalogoId: id } }),
+    prisma.catalogoPrecioRegla.createMany({ data: normalized.map((r) => ({ catalogoId: id, alcance: r.alcance, refId: r.refId, tipo: r.tipo, valor: r.valor })) }),
+    prisma.catalogoProducto.updateMany({ where: { catalogoId: id, precioPersonalizado: { not: null } }, data: { precioPersonalizado: null } }),
+  ]);
+  return rulesOf(catalogo, true);
+}
+
+// ── Lectura (propietario / administración) ──────────────────────────
+
+const ownerSelect = { id: true, nombre: true, apellido: true, email: true } as const;
+
+export async function getCatalogos(scope: Scope) {
+  const rows = await prisma.catalogo.findMany({
+    where: scope.all ? {} : { userId: scope.userId },
+    include: { _count: { select: { productos: true } }, ...(scope.all ? { user: { select: ownerSelect } } : {}) },
     orderBy: { createdAt: 'desc' },
   });
+  return rows.map((r) => forOwner(r, scope));
 }
 
-interface SelectableCatalogProductsQuery {
-  page: number;
-  pageSize: number;
-  search?: string;
-  categoryId?: string;
-  isActive?: boolean;
-}
+interface SelectableCatalogProductsQuery { page: number; pageSize: number; search?: string; categoryId?: string; isActive?: boolean }
 
-const categorySelect = {
-  id: true,
-  nombre: true,
-  slug: true,
-} as const;
-
-export async function getSelectableProductsForCatalog(
-  tier: Tier | null,
-  query: SelectableCatalogProductsQuery,
-) {
+export async function getSelectableProductsForCatalog(tier: Tier | null, query: SelectableCatalogProductsQuery) {
   const page = Math.max(1, query.page || 1);
   const pageSize = Math.min(50, Math.max(1, query.pageSize || 20));
   const search = query.search?.trim();
-
-  const where: Record<string, unknown> = {
-    isActive: query.isActive ?? true,
-  };
-
-  if (query.categoryId) {
-    where.categoryId = query.categoryId;
-  }
-
-  if (search) {
-    where.OR = [
-      { nombre: { contains: search, mode: 'insensitive' as const } },
-      { sku: { contains: search, mode: 'insensitive' as const } },
-    ];
-  }
+  const where: Record<string, unknown> = { isActive: query.isActive ?? true };
+  if (query.categoryId) where.categoryId = query.categoryId;
+  if (search) where.OR = [{ nombre: { contains: search, mode: 'insensitive' as const } }, { sku: { contains: search, mode: 'insensitive' as const } }];
 
   const [products, total, activeTotal] = await Promise.all([
     prisma.product.findMany({
       where,
-      select: {
-        id: true,
-        sku: true,
-        nombre: true,
-        imagenes: true,
-        material: true,
-        stock: true,
-        isActive: true,
-        precioBase: true,
-        categoryId: true,
-        category: { select: categorySelect },
-      },
+      select: { id: true, sku: true, nombre: true, imagenes: true, material: true, stock: true, isActive: true, precioBase: true, categoryId: true, category: { select: { id: true, nombre: true, slug: true } } },
       orderBy: [{ nombre: 'asc' }, { sku: 'asc' }],
       skip: (page - 1) * pageSize,
       take: pageSize,
@@ -243,106 +292,119 @@ export async function getSelectableProductsForCatalog(
     prisma.product.count({ where }),
     prisma.product.count({ where: { isActive: true } }),
   ]);
-
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
-
-  const data = products.map((product) => {
-    return {
-      id: product.id,
-      sku: product.sku,
-      nombre: product.nombre,
-      precio: calculatePrice(Number(product.precioBase), tier),
-      imagenes: product.imagenes as string[],
-      material: product.material,
-      stock: product.stock,
-      isActive: product.isActive,
-      categoryId: product.categoryId,
-      categoria: product.category,
-    };
-  });
-
   return {
-    data,
-    meta: {
-      page,
-      pageSize,
-      total,
-      totalPages,
-      hasNextPage: page < totalPages,
-      activeTotal,
-    },
+    data: products.map((p) => ({ id: p.id, sku: p.sku, nombre: p.nombre, precio: calculatePrice(Number(p.precioBase), tier), imagenes: p.imagenes as string[], material: p.material, stock: p.stock, isActive: p.isActive, categoryId: p.categoryId, categoria: p.category })),
+    meta: { page, pageSize, total, totalPages, hasNextPage: page < totalPages, activeTotal },
   };
 }
 
-export async function getCatalogoById(catalogoId: string, userId: string) {
-  return prisma.catalogo.findFirst({
-    where: { id: catalogoId, userId },
+/** Catálogo para el editor: incluye ocultos e inactivos, con el precio final calculado en el servidor. */
+export async function getCatalogoById(id: string, scope: Scope) {
+  const catalogo = await prisma.catalogo.findFirst({
+    where: where(id, scope),
     include: {
+      user: { select: ownerSelect },
       productos: {
-        include: {
-          product: {
-            select: { id: true, sku: true, nombre: true, descripcion: true, imagenes: true, material: true, precioBase: true },
-          },
-        },
-        orderBy: { orden: 'asc' },
-      },
-    },
-  }).then((catalogo) => {
-    if (!catalogo) return null;
-    return {
-      ...catalogo,
-      productos: catalogo.productos.map(({ product, ...item }) => ({
-        ...item,
-        product: {
-          id: product.id,
-          sku: product.sku,
-          nombre: product.nombre,
-          descripcion: product.descripcion,
-          imagenes: product.imagenes,
-          material: product.material,
-          precioDetal: calculatePrice(Number(product.precioBase), 'detal'),
-        },
-      })),
-    };
-  });
-}
-
-export async function getCatalogoPublico(slug: string) {
-  const catalogo = await prisma.catalogo.findUnique({
-    where: { slug },
-    include: {
-      productos: {
-        include: {
-          product: {
-            select: { id: true, nombre: true, descripcion: true, imagenes: true, material: true, isActive: true, precioBase: true },
-          },
-        },
+        include: { product: { select: { id: true, sku: true, nombre: true, descripcion: true, imagenes: true, material: true, precioBase: true, isActive: true, categoryId: true, category: { select: { id: true, nombre: true } } } } },
         orderBy: { orden: 'asc' },
       },
     },
   });
-
-  if (!catalogo || !catalogo.activo) return null;
-
-  const config = catalogo.configuracion as { negocio?: string; logo_url?: string | null; color_principal?: string; mostrar_precios?: boolean; modo_precios?: 'detal' | 'personalizado' };
-
+  if (!catalogo) return null;
+  const rules = await rulesOf(catalogo);
+  const shownRules = await rulesOf(catalogo, true);
+  const config = catalogo.configuracion as CatalogConfig;
   return {
     id: catalogo.id,
     nombre: catalogo.nombre,
+    slug: catalogo.slug,
+    activo: catalogo.activo,
+    bloqueadoPorAdmin: !catalogo.activo && !!catalogo.deactivatedBy && catalogo.deactivatedBy !== catalogo.userId,
     configuracion: config,
-    productos: catalogo.productos
-      .filter((cp) => cp.product.isActive)
-      .map((cp) => ({
-        id: cp.product.id,
-        nombre: cp.product.nombre,
-        descripcion: cp.product.descripcion,
-        imagen: (cp.product.imagenes as string[])?.[0] || null,
-        material: cp.product.material,
-        precio: config.mostrar_precios
-          ? config.modo_precios === 'personalizado' && cp.precioPersonalizado != null
-            ? Number(cp.precioPersonalizado)
-            : calculatePrice(Number(cp.product.precioBase), 'detal')
-          : null,
-      })),
+    propietario: catalogo.user,
+    reglas: shownRules,
+    productos: catalogo.productos.map((cp) => {
+      const precioDetal = calculatePrice(Number(cp.product.precioBase), 'detal');
+      const priced = resolveCatalogPrice({ catalogoId: catalogo.id, productId: cp.productId, categoryId: cp.product.categoryId, basePrice: precioDetal, rules, legacyFixed: cp.precioPersonalizado == null ? null : Number(cp.precioPersonalizado), legacyEnabled: config.modo_precios === 'personalizado' });
+      return {
+        productId: cp.productId,
+        orden: cp.orden,
+        visible: cp.visible,
+        precioDetal,
+        precioCatalogo: priced.precio,
+        origenPrecio: priced.origen as PriceSource,
+        product: { id: cp.product.id, sku: cp.product.sku, nombre: cp.product.nombre, descripcion: cp.product.descripcion, imagenes: cp.product.imagenes, material: cp.product.material, isActive: cp.product.isActive, categoryId: cp.product.categoryId, categoria: cp.product.category?.nombre ?? null },
+      };
+    }),
   };
+}
+
+// ── Vista pública ───────────────────────────────────────────────────
+
+async function publicCatalog(slug: string) {
+  const catalogo = await prisma.catalogo.findUnique({ where: { slug }, include: { user: { select: { isActive: true } } } });
+  // Inactivo o con el propietario desactivado: indistinguible de "no existe".
+  if (!catalogo || !catalogo.activo || !catalogo.user.isActive) return null;
+  return catalogo;
+}
+
+function publicConfig(config: CatalogConfig) {
+  return {
+    negocio: config.negocio ?? '',
+    logo_url: config.logo_url ?? null,
+    color_principal: config.color_principal ?? '#1A1A1A',
+    color_secundario: config.color_secundario ?? '#C9A84C',
+    plantilla: config.plantilla ?? 'clasico',
+    mostrar_precios: !!config.mostrar_precios,
+    whatsapp: config.whatsapp ?? null,
+  };
+}
+
+const publicProductSelect = { id: true, nombre: true, descripcion: true, imagenes: true, material: true, precioBase: true, categoryId: true, category: { select: { nombre: true } } } as const;
+
+type PublicRow = {
+  productId: string;
+  precioPersonalizado: Prisma.Decimal | null;
+  product: { id: string; nombre: string; descripcion: string | null; imagenes: Prisma.JsonValue; material: string | null; precioBase: Prisma.Decimal; categoryId: string | null; category: { nombre: string } | null };
+};
+
+/** Lista blanca: nunca precioBase, sku, stock, reglas ni datos del propietario. */
+function publicProduct(cp: PublicRow, catalogoId: string, config: CatalogConfig, rules: PriceRule[]) {
+  const imagenes = Array.isArray(cp.product.imagenes) ? (cp.product.imagenes as string[]) : [];
+  const precio = config.mostrar_precios
+    ? resolveCatalogPrice({ catalogoId, productId: cp.productId, categoryId: cp.product.categoryId, basePrice: calculatePrice(Number(cp.product.precioBase), 'detal'), rules, legacyFixed: cp.precioPersonalizado == null ? null : Number(cp.precioPersonalizado), legacyEnabled: config.modo_precios === 'personalizado' }).precio
+    : null;
+  return { id: cp.product.id, nombre: cp.product.nombre, descripcion: cp.product.descripcion, imagen: imagenes[0] ?? null, imagenes, material: cp.product.material, categoria: cp.product.category?.nombre ?? null, precio };
+}
+
+export async function getCatalogoPublico(slug: string) {
+  const catalogo = await publicCatalog(slug);
+  if (!catalogo) return null;
+  const config = catalogo.configuracion as CatalogConfig;
+  const rules = await rulesOf(catalogo);
+  const rows = await prisma.catalogoProducto.findMany({
+    where: { catalogoId: catalogo.id, visible: true, product: { isActive: true } },
+    include: { product: { select: publicProductSelect } },
+    orderBy: { orden: 'asc' },
+  });
+  return {
+    id: catalogo.id, // compatibilidad: la API anterior ya devolvía el id del catálogo
+    nombre: config.negocio || catalogo.nombre,
+    configuracion: publicConfig(config),
+    productos: rows.map((cp) => publicProduct(cp, catalogo.id, config, rules)),
+  };
+}
+
+/** Ficha pública: solo si el producto pertenece al catálogo, está visible y activo. */
+export async function getProductoPublico(slug: string, productId: string) {
+  const catalogo = await publicCatalog(slug);
+  if (!catalogo) return null;
+  const cp = await prisma.catalogoProducto.findFirst({
+    where: { catalogoId: catalogo.id, productId, visible: true, product: { isActive: true } },
+    include: { product: { select: publicProductSelect } },
+  });
+  if (!cp) return null;
+  const config = catalogo.configuracion as CatalogConfig;
+  return { catalogo: { nombre: config.negocio || catalogo.nombre, configuracion: publicConfig(config) }, producto: publicProduct(cp, catalogo.id, config, await rulesOf(catalogo)) };
 }
