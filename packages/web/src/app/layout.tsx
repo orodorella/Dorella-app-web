@@ -4,6 +4,7 @@ import localFont from 'next/font/local';
 import Script from 'next/script';
 import { headers } from 'next/headers';
 import { Providers } from '@/context/Providers';
+import { DEFAULT_OG_IMAGE, SITE_DESCRIPTION, SITE_NAME, absoluteUrl, siteUrl } from '@/lib/seo';
 import './globals.css';
 
 const inter = localFont({
@@ -32,11 +33,15 @@ const pinyonScript = localFont({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(siteUrl()),
   title: {
     default: "D'orella — Joyería en Oro Laminado 18k",
     template: "%s | D'orella",
   },
-  description: 'Joyería en oro laminado 18k. Venta al detal y por mayor en Colombia.',
+  description: SITE_DESCRIPTION,
+  applicationName: SITE_NAME,
+  openGraph: { type: 'website', siteName: SITE_NAME, locale: 'es_CO', images: [{ url: absoluteUrl(DEFAULT_OG_IMAGE) }] },
+  twitter: { card: 'summary_large_image' },
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {

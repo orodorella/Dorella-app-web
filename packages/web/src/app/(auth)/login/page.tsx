@@ -1,6 +1,5 @@
 'use client';
 
-import { adminHome } from '@/lib/admin-access';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -9,6 +8,7 @@ import { Loader2, ArrowLeft, ArrowRight, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '@/context/AuthProvider';
 import { useToast } from '@/context/ToastProvider';
 import GoogleButton from '@/components/ui/GoogleButton';
+import { postLoginPath, rememberReturnTo, safeReturnPath } from '@/lib/post-login';
 
 const DEMO_ACCOUNTS: Array<{ email: string; password: string; nombre: string; label: string }> = [];
 
@@ -21,6 +21,14 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+
+  // Destino pedido por el middleware o por una página que exige sesión (?from=).
+  const [returnTo, setReturnTo] = useState<string | null>(null);
+  useEffect(() => {
+    const from = safeReturnPath(new URLSearchParams(window.location.search).get('from'));
+    setReturnTo(from);
+    rememberReturnTo(from);
+  }, []);
 
   useEffect(() => {
     clearSessionError();
@@ -41,7 +49,7 @@ export default function LoginPage() {
     try {
       const user = await login(targetEmail, targetPassword);
       showToast(`Bienvenido, ${user.nombre}`);
-      router.push(adminHome(user.role));
+      router.push(postLoginPath(user.role, returnTo));
     } catch (err) {
       setError((err as Error).message);
     } finally {

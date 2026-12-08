@@ -17,6 +17,7 @@ export default function Footer() {
               {[
                 { href: '/', label: 'Inicio' },
                 { href: '/catalogo', label: 'Catálogo' },
+                { href: '/blog', label: 'Blog' },
                 { href: '/mis-pedidos', label: 'Mis pedidos' },
               ].map((l) => (
                 <Link key={l.href} href={l.href} className="block text-[13px] text-champagne/75 hover:text-champagne transition-colors cursor-pointer font-light tracking-wide">

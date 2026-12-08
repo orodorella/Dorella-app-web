@@ -7,6 +7,8 @@ import { mockCategories } from '@/mocks/categories';
 import { mockProducts } from '@/mocks/products';
 import { EarringIcon, ChainIcon, PendantIcon, BraceletIcon, AnkletIcon } from '@/components/marketing/CategoryIcon';
 import HomeFaq from '@/components/marketing/HomeFaq';
+import JsonLd from '@/components/seo/JsonLd';
+import { SITE_DESCRIPTION, organizationJsonLd, pageMetadata, websiteJsonLd } from '@/lib/seo';
 
 // Herrajes/Balinería/Insumos are wholesale supply components, not consumer
 // collections - excluded from the home showcase (still reachable via /catalogo).
@@ -23,6 +25,8 @@ const CATEGORY_ICONS: Record<string, (props: { size?: number }) => React.JSX.Ele
 };
 
 export const revalidate = 60;
+
+export const metadata = pageMetadata({ title: "D'orella — Joyería en oro laminado 18k al detal y por mayor", absoluteTitle: true, description: SITE_DESCRIPTION, path: '/' });
 
 interface Product {
   id: string;
@@ -67,6 +71,8 @@ export default async function Home() {
 
   return (
     <div className="flex-1">
+      <JsonLd data={organizationJsonLd()} />
+      <JsonLd data={websiteJsonLd()} />
       <HomeHero />
 
       {/* Stats Bar */}

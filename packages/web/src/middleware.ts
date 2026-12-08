@@ -25,7 +25,7 @@ function buildCsp(nonce: string) {
     "style-src 'self' 'unsafe-inline'",
     "font-src 'self'",
     `connect-src ${connectSources.join(' ')}`,
-    "frame-src 'self' https://www.googletagmanager.com",
+    "frame-src 'self' https://www.googletagmanager.com https://www.youtube-nocookie.com https://www.youtube.com",
     "frame-ancestors 'none'",
   ].join('; ');
 }

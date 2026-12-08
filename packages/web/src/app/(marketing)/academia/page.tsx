@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { m } from 'framer-motion';
-import { BookOpen, Lock, CheckCircle, Loader2, Play, ArrowRight } from 'lucide-react';
+import { BookOpen, Lock, CheckCircle, Loader2, Play, ArrowRight, LogIn } from 'lucide-react';
 import { request } from '@/hooks/useApi';
 import { useAuth } from '@/context/AuthProvider';
 import { canAccessAcademy, canAccessCourse, normalizeUserTier } from '@/lib/academy-access';
@@ -41,13 +41,19 @@ export default function AcademiaPage() {
   const normalizedTier = normalizeUserTier(user);
   const isPorMayor = normalizedTier === 'por_mayor';
 
+  const userKey = user?.id ?? null;
+
+  // El acceso (hasAccess) depende de la sesión: se vuelve a pedir si cambia el usuario.
   useEffect(() => {
+    let cancelled = false;
     request('GET', '/api/academy/courses')
       .then((res) => {
-        if (res.success) setCourses(res.data);
+        if (!cancelled && res.success) setCourses(res.data);
       })
-      .finally(() => setLoading(false));
-  }, []);
+      .catch(() => {})
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [userKey]);
 
   return (
     <>
@@ -86,7 +92,11 @@ export default function AcademiaPage() {
             </div>
           ) : (
             <div className="relative overflow-hidden rounded-[28px] border border-stone-200/80 bg-white/70 shadow-luxury">
-              <div className={blockedAcademia ? 'pointer-events-none select-none blur-[6px] saturate-[0.92]' : ''}>
+              <div
+                className={blockedAcademia ? 'pointer-events-none select-none blur-[6px] saturate-[0.92]' : ''}
+                aria-hidden={blockedAcademia || undefined}
+                inert={blockedAcademia || undefined}
+              >
                 <div className="grid gap-7 p-6 sm:grid-cols-2 sm:p-8 lg:grid-cols-3">
                   {courses.map((course, index) => {
                     const lockedForGranMayor = canAccessAcademia && !canAccessCourse(user, { isActive: true, baseTier: course.baseTier });
@@ -204,18 +214,30 @@ export default function AcademiaPage() {
                       Academia Dorella es contenido exclusivo
                     </h2>
                     <p className="mx-auto mt-3 max-w-lg text-[13px] font-light leading-relaxed text-stone-600 sm:text-sm">
-                      Accede al plan Por Mayor o Gran Mayor para desbloquear los cursos de Academia Dorella y aprender a vender,
-                      presentar y potenciar tu joyeria con mas criterio.
+                      {user
+                        ? 'Accede al plan Por Mayor o Gran Mayor para desbloquear los cursos de Academia Dorella y aprender a vender, presentar y potenciar tu joyeria con mas criterio.'
+                        : 'Inicia sesion si ya eres cliente Por Mayor o Gran Mayor. Si aun no lo eres, te guiamos por WhatsApp para conocer los requisitos de cada nivel.'}
                     </p>
                     <p className="mx-auto mt-2.5 max-w-md text-[11px] font-light leading-relaxed text-stone-500 sm:text-[13px]">
                       Te guiaremos por WhatsApp para conocer los requisitos y beneficios de cada nivel.
                     </p>
                     <div className="mt-5 flex flex-col items-center justify-center gap-2.5 sm:flex-row">
+                      {!user && (
+                        <Link
+                          href="/login?from=%2Facademia"
+                          className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full bg-wine px-6 py-3.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-white transition-colors hover:bg-wine-light sm:w-auto"
+                        >
+                          <LogIn size={15} />
+                          Iniciar sesion
+                        </Link>
+                      )}
                       <a
                         href={WHATSAPP_HREF}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full bg-wine px-6 py-3.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-white transition-colors hover:bg-wine-light sm:w-auto"
+                        className={`inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full px-6 py-3.5 text-[10px] font-semibold uppercase tracking-[0.16em] transition-colors sm:w-auto ${
+                          user ? 'bg-wine text-white hover:bg-wine-light' : 'border border-wine/40 text-wine hover:bg-wine/5'
+                        }`}
                       >
                         Quiero ser parte ya
                         <ArrowRight size={15} />

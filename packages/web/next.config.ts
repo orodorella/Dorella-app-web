@@ -18,7 +18,10 @@ const nextConfig: NextConfig = {
     optimizePackageImports: ['lucide-react', 'framer-motion'],
   },
   async headers() {
+    const privateSources = ['/admin/:path*', '/carrito', '/checkout', '/confirmacion', '/mi-perfil', '/mis-pedidos', '/mis-catalogos/:path*', '/mis-catalogos', '/c/:path*', '/login', '/registro', '/forgot-password', '/reset-password/:path*', '/callback', '/auth/:path*', '/verificar-correo', '/pago/:path*'];
     return [
+      // Áreas privadas o sin valor SEO: nunca indexables (también protege si un rastreador las descubre por enlace).
+      ...privateSources.map((source) => ({ source, headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow, noarchive' }] })),
       {
         source: '/(.*)',
         headers: [
