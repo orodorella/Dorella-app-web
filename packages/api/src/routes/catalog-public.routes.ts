@@ -18,6 +18,18 @@ router.get('/:slug', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// Búsqueda por SKU (tienda web): devuelve solo ids; el SKU no se publica.
+router.get('/:slug/buscar', async (req, res, next) => {
+  try {
+    const slug = SlugSchema.safeParse(req.params.slug);
+    const q = z.string().max(60).safeParse(req.query.q ?? '');
+    if (!slug.success || !q.success) return notFound(res);
+    const data = await catalogService.buscarPorSkuPublico(slug.data, q.data);
+    if (!data) return notFound(res);
+    success(res, data);
+  } catch (err) { next(err); }
+});
+
 router.get('/:slug/productos/:productId', async (req, res, next) => {
   try {
     const slug = SlugSchema.safeParse(req.params.slug);
