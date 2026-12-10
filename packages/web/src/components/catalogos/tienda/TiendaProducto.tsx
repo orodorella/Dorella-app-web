@@ -55,7 +55,7 @@ export default function TiendaProducto({ catalogo, slug, producto }: { catalogo:
             {wa ? (
               <a href={wa} target="_blank" rel="noopener noreferrer" data-testid="tienda-whatsapp" className={`mt-8 inline-flex min-h-[52px] w-full items-center justify-center gap-2 px-8 text-[12px] font-semibold uppercase tracking-[0.16em] transition-opacity hover:opacity-90 sm:w-auto ${theme.radius}`} style={{ background: theme.primary, color: theme.onPrimary }}><MessageCircle size={16} /> Consultar por WhatsApp</a>
             ) : <p className="mt-8 text-sm text-stone-400">Para más información, contacta directamente a {c.negocio}.</p>}
-            <Link href={tiendaHref(slug)} className="mt-6 inline-block text-sm text-stone-500 underline underline-offset-4 hover:text-stone-900">← Seguir viendo la tienda</Link>
+            <Link href={tiendaHref(slug)} className="mt-6 block w-fit text-sm text-stone-500 underline underline-offset-4 hover:text-stone-900">← Seguir viendo la tienda</Link>
           </div>
         </div>
 
