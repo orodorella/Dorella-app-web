@@ -20,9 +20,20 @@ export interface CatalogConfig {
   logo_url?: string | null;
   color_principal?: string;
   color_secundario?: string;
-  plantilla?: 'clasico' | 'editorial' | 'minimal';
+  plantilla?: 'clasico' | 'editorial' | 'minimal' | 'tienda';
   whatsapp?: string;
   mostrar_precios?: boolean;
+  // Opciones del diseño «Tienda web» (todas opcionales; viven en el JSON, sin cambios de esquema).
+  banner_url?: string | null;
+  bienvenida?: string | null;
+  eslogan?: string | null;
+  texto_comercial?: string | null;
+  estilo_botones?: 'redondeado' | 'recto' | 'pildora';
+  instagram?: string | null;
+  facebook?: string | null;
+  tiktok?: string | null;
+  ciudad?: string | null;
+  destacados?: string[];
   /** Heredado: con 'personalizado' se respeta el valor fijo antiguo por producto. */
   modo_precios?: 'detal' | 'personalizado';
 }
@@ -114,7 +125,15 @@ export async function updateCatalogo(id: string, scope: Scope, input: { nombre?:
   const data: Prisma.CatalogoUpdateInput = {};
   if (input.nombre) data.nombre = input.nombre;
   if (input.configuracion) {
-    data.configuracion = { ...(catalogo.configuracion as Record<string, unknown>), ...input.configuracion } as Prisma.InputJsonValue;
+    const next = { ...input.configuracion };
+    // Destacados: solo productos que ya están en este catálogo (nunca ids ajenos); sin repetidos.
+    if (Array.isArray(next.destacados)) {
+      const ids = [...new Set(next.destacados as string[])];
+      const inCatalog = new Set((await prisma.catalogoProducto.findMany({ where: { catalogoId: id, productId: { in: ids } }, select: { productId: true } })).map((r) => r.productId));
+      if (ids.some((pid) => !inCatalog.has(pid))) throw new CatalogError(400, 'PRODUCT_NOT_IN_CATALOG', 'Un producto destacado no está en el catálogo');
+      next.destacados = ids;
+    }
+    data.configuracion = { ...(catalogo.configuracion as Record<string, unknown>), ...next } as Prisma.InputJsonValue;
   }
   return prisma.catalogo.update({ where: { id }, data, include: { _count: { select: { productos: true } } } });
 }
@@ -151,8 +170,17 @@ export async function lockCatalogo(id: string, scope: Scope, adminId: string) {
 }
 
 export async function setLogo(id: string, scope: Scope, logoUrl: string) {
+  return setImage(id, scope, 'logo_url', logoUrl);
+}
+
+/** Portada de la tienda web. */
+export async function setBanner(id: string, scope: Scope, bannerUrl: string) {
+  return setImage(id, scope, 'banner_url', bannerUrl);
+}
+
+async function setImage(id: string, scope: Scope, key: 'logo_url' | 'banner_url', url: string) {
   const catalogo = await loadScoped(id, scope);
-  return prisma.catalogo.update({ where: { id }, data: { configuracion: { ...(catalogo.configuracion as Record<string, unknown>), logo_url: logoUrl } as Prisma.InputJsonValue } });
+  return prisma.catalogo.update({ where: { id }, data: { configuracion: { ...(catalogo.configuracion as Record<string, unknown>), [key]: url } as Prisma.InputJsonValue } });
 }
 
 // ── Productos del catálogo ──────────────────────────────────────────
@@ -358,6 +386,22 @@ function publicConfig(config: CatalogConfig) {
     plantilla: config.plantilla ?? 'clasico',
     mostrar_precios: !!config.mostrar_precios,
     whatsapp: config.whatsapp ?? null,
+    ...(config.plantilla === 'tienda' ? tiendaPublicConfig(config) : {}),
+  };
+}
+
+/** Lista blanca de las opciones de la tienda web; los diseños anteriores no reciben estos campos. */
+function tiendaPublicConfig(config: CatalogConfig) {
+  return {
+    banner_url: config.banner_url ?? null,
+    bienvenida: config.bienvenida ?? null,
+    eslogan: config.eslogan ?? null,
+    texto_comercial: config.texto_comercial ?? null,
+    estilo_botones: config.estilo_botones ?? 'redondeado',
+    instagram: config.instagram ?? null,
+    facebook: config.facebook ?? null,
+    tiktok: config.tiktok ?? null,
+    ciudad: config.ciudad ?? null,
   };
 }
 
@@ -388,12 +432,33 @@ export async function getCatalogoPublico(slug: string) {
     include: { product: { select: publicProductSelect } },
     orderBy: { orden: 'asc' },
   });
+  const productos = rows.map((cp) => publicProduct(cp, catalogo.id, config, rules));
+  // Destacados: solo los que siguen visibles y activos (un producto oculto o inactivo nunca se filtra por esta vía).
+  const visibles = new Set(productos.map((p) => p.id));
+  const destacados = config.plantilla === 'tienda' ? (config.destacados ?? []).filter((pid) => visibles.has(pid)) : undefined;
   return {
     id: catalogo.id, // compatibilidad: la API anterior ya devolvía el id del catálogo
     nombre: config.negocio || catalogo.nombre,
-    configuracion: publicConfig(config),
-    productos: rows.map((cp) => publicProduct(cp, catalogo.id, config, rules)),
+    configuracion: { ...publicConfig(config), ...(destacados ? { destacados } : {}) },
+    productos,
   };
+}
+
+/**
+ * Búsqueda por SKU dentro de un catálogo público. El SKU es un dato interno: no se devuelve; solo se responde QUÉ productos
+ * (visibles y activos de este catálogo) coinciden, para que la tienda web pueda buscar por código sin exponerlo.
+ */
+export async function buscarPorSkuPublico(slug: string, q: string) {
+  const catalogo = await publicCatalog(slug);
+  if (!catalogo || (catalogo.configuracion as CatalogConfig).plantilla !== 'tienda') return null;
+  const term = q.trim();
+  if (term.length < 2) return { ids: [] as string[] };
+  const rows = await prisma.catalogoProducto.findMany({
+    where: { catalogoId: catalogo.id, visible: true, product: { isActive: true, sku: { contains: term, mode: 'insensitive' } } },
+    select: { productId: true },
+    take: 60,
+  });
+  return { ids: rows.map((r) => r.productId) };
 }
 
 /** Ficha pública: solo si el producto pertenece al catálogo, está visible y activo. */

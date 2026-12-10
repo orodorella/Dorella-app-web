@@ -55,3 +55,9 @@ packages/web/.dev.vars
 # Python cache
 __pycache__/
 *.pyc
+
+# Playwright (salidas locales)
+packages/web/e2e/capturas/
+packages/web/e2e/resultados/
+packages/web/test-results/
+packages/web/playwright-report/

@@ -1,4 +1,4 @@
-import type { Plantilla } from '@/lib/catalogos';
+import type { EstiloBotones, Plantilla } from '@/lib/catalogos';
 
 /** Administración usa /api/admin/catalogos (alcance total); el resto, /api/catalogos (solo lo propio). */
 export const catalogApiBase = (role: string | undefined) => (role === 'admin' ? '/api/admin/catalogos' : '/api/catalogos');
@@ -6,6 +6,9 @@ export const catalogApiBase = (role: string | undefined) => (role === 'admin' ? 
 export interface CatalogConfig {
   negocio?: string; logo_url?: string | null; color_principal?: string; color_secundario?: string;
   plantilla?: Plantilla; whatsapp?: string; mostrar_precios?: boolean;
+  banner_url?: string | null; bienvenida?: string | null; eslogan?: string | null; texto_comercial?: string | null;
+  estilo_botones?: EstiloBotones; instagram?: string | null; facebook?: string | null; tiktok?: string | null;
+  ciudad?: string | null; destacados?: string[];
 }
 
 export interface CatalogListItem {

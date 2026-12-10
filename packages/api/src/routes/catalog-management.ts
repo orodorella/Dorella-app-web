@@ -12,6 +12,7 @@ import { success, error } from '../utils/response.js';
 
 const Uuid = z.string().uuid();
 const MAX_LOGO = 2 * 1024 * 1024;
+const MAX_BANNER = 4 * 1024 * 1024;
 const LOGO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
 /**
@@ -116,13 +117,15 @@ export function createCatalogManagementRouter(all: boolean): IRouter {
     success(res, await catalogService.replaceRules(req.params.id as string, scope(req), reglas));
   }));
 
-  router.post('/:id/logo', (req, res, next) => {
+  const imageUpload = (kind: 'logo' | 'banner') => (req: Request, res: Response, next: NextFunction) => {
+    const maxSize = kind === 'logo' ? MAX_LOGO : MAX_BANNER;
+    const noun = kind === 'logo' ? 'El logo' : 'La portada';
     const id = req.params.id as string;
     catalogService.getCatalogoById(id, scope(req)).then((catalogo) => {
       if (!catalogo) return error(res, 404, 'NOT_FOUND', 'Catálogo no encontrado');
       if (!(req.headers['content-type'] || '').includes('multipart/form-data')) return error(res, 400, 'INVALID_CONTENT_TYPE', 'Se esperaba multipart/form-data');
 
-      const busboy = Busboy({ headers: req.headers, limits: { files: 1, fileSize: MAX_LOGO } });
+      const busboy = Busboy({ headers: req.headers, limits: { files: 1, fileSize: maxSize } });
       let file: { buffer: Buffer; filename: string; mimetype: string } | null = null;
       let tooLarge = false;
       let failed = false;
@@ -143,20 +146,22 @@ export function createCatalogManagementRouter(all: boolean): IRouter {
       busboy.on('finish', async () => {
         if (failed) return;
         try {
-          if (tooLarge) return error(res, 413, 'FILE_TOO_LARGE', 'El logo no puede superar 2 MB');
+          if (tooLarge) return error(res, 413, 'FILE_TOO_LARGE', `${noun} no puede superar ${maxSize / 1024 / 1024} MB`);
           if (!file) return error(res, 400, 'NO_VALID_FILE', 'Sube una imagen jpg, png o webp');
           const upload = file as { buffer: Buffer; filename: string; mimetype: string };
           // Un archivo que no es una imagen real (aunque diga serlo) es un error del usuario, no del servidor.
           const meta = await sharp(upload.buffer, { failOn: 'error' }).metadata().catch(() => null);
           if (!meta?.width || !meta.height) return error(res, 400, 'INVALID_IMAGE', 'El archivo no es una imagen válida');
-          const url = await uploadCatalogLogo(id, { ...upload, filename: `${Date.now()}-${upload.filename}` });
-          await catalogService.setLogo(id, scope(req), url);
-          success(res, { logo_url: url });
+          const url = await uploadCatalogLogo(id, { ...upload, filename: `${kind === 'banner' ? 'banner-' : ''}${Date.now()}-${upload.filename}` });
+          if (kind === 'logo') { await catalogService.setLogo(id, scope(req), url); success(res, { logo_url: url }); }
+          else { await catalogService.setBanner(id, scope(req), url); success(res, { banner_url: url }); }
         } catch (err) { next(err); }
       });
       req.pipe(busboy);
     }).catch(next);
-  });
+  };
+  router.post('/:id/logo', imageUpload('logo'));
+  router.post('/:id/banner', imageUpload('banner'));
 
   return router;
 }

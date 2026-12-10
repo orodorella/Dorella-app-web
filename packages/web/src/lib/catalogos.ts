@@ -1,9 +1,11 @@
-export type Plantilla = 'clasico' | 'editorial' | 'minimal';
+export type Plantilla = 'clasico' | 'editorial' | 'minimal' | 'tienda';
+export type EstiloBotones = 'redondeado' | 'recto' | 'pildora';
 
 export const PLANTILLAS: Array<{ id: Plantilla; nombre: string; descripcion: string }> = [
   { id: 'clasico', nombre: 'Clásico', descripcion: 'Encabezado de color y cuadrícula de tres columnas.' },
   { id: 'editorial', nombre: 'Editorial', descripcion: 'Elegante, fondo marfil y fotos grandes.' },
   { id: 'minimal', nombre: 'Minimalista', descripcion: 'Compacto y limpio, con cuatro columnas.' },
+  { id: 'tienda', nombre: 'Tienda web', descripcion: 'Tu propia página web: menú, buscador, categorías y fichas.' },
 ];
 
 export interface PublicConfig {
@@ -14,6 +16,17 @@ export interface PublicConfig {
   plantilla: Plantilla;
   mostrar_precios: boolean;
   whatsapp: string | null;
+  // Solo llegan con el diseño «Tienda web»
+  banner_url?: string | null;
+  bienvenida?: string | null;
+  eslogan?: string | null;
+  texto_comercial?: string | null;
+  estilo_botones?: EstiloBotones;
+  instagram?: string | null;
+  facebook?: string | null;
+  tiktok?: string | null;
+  ciudad?: string | null;
+  destacados?: string[];
 }
 
 export interface PublicProduct {

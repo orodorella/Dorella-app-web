@@ -14,7 +14,11 @@ describe('canUseCatalogs (interfaz; el API decide)', () => {
     expect(canUseCatalogs({ role: 'cliente', tier: 'por_mayor' })).toBe(true);
     expect(canUseCatalogs({ role: 'cliente', tier: 'gran_mayor' })).toBe(true);
     expect(canUseCatalogs({ role: 'admin', tier: 'detal' })).toBe(true);
+    // El cliente web guarda el nivel traducido (lib/tiers): mayorista / granmayorista
+    expect(canUseCatalogs({ role: 'cliente', tier: 'mayorista' })).toBe(true);
+    expect(canUseCatalogs({ role: 'cliente', tier: 'granmayorista' })).toBe(true);
     expect(canUseCatalogs({ role: 'cliente', tier: 'detal' })).toBe(false);
+    expect(canUseCatalogs({ role: 'comercial', tier: 'mayorista' })).toBe(false);
     expect(canUseCatalogs({ role: 'comercial', tier: 'gran_mayor' })).toBe(false);
     expect(canUseCatalogs({ role: 'bodega', tier: 'por_mayor' })).toBe(false);
     expect(canUseCatalogs(null)).toBe(false);
