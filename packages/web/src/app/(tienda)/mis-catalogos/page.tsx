@@ -7,6 +7,8 @@ import { m } from 'framer-motion';
 import { Plus, FileText, Trash2, Copy, ToggleLeft, ToggleRight, Loader2, X, ExternalLink } from 'lucide-react';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import { useAuth } from '@/context/AuthProvider';
+import DesignPicker from '@/components/catalogos/DesignPicker';
+import type { Plantilla } from '@/lib/catalogos';
 import { canUseCatalogs } from '@/lib/catalog-access';
 import { useToast } from '@/context/ToastProvider';
 import { request } from '@/hooks/useApi';
@@ -27,6 +29,7 @@ function MisCatalogos() {
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState({ nombre: '', negocio: '', whatsapp: '' });
+  const [plantilla, setPlantilla] = useState<Plantilla>('clasico');
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
@@ -50,7 +53,7 @@ function MisCatalogos() {
     setErrors({});
     setSaving(true);
     try {
-      const res = await request('POST', base, { nombre: form.nombre, configuracion: { negocio: form.negocio || form.nombre, whatsapp: form.whatsapp } });
+      const res = await request('POST', base, { nombre: form.nombre, configuracion: { negocio: form.negocio || form.nombre, whatsapp: form.whatsapp, plantilla } });
       if (!res.success) {
         const next: Record<string, string> = {};
         for (const d of res.error?.details ?? []) next[d.field.replace('configuracion.', '')] = d.message;
@@ -101,7 +104,7 @@ function MisCatalogos() {
             <h1 className="text-3xl text-stone-800 sm:text-4xl" style={{ fontFamily: 'var(--font-display)' }}>Mis Catálogos</h1>
             <p className="mt-1 text-sm font-light text-stone-400">Catálogos con tu marca y tus precios para compartir por enlace</p>
           </div>
-          {canCreate ? <button onClick={() => { setForm({ nombre: '', negocio: '', whatsapp: '' }); setErrors({}); setCreating(true); }} className="flex cursor-pointer items-center gap-2 bg-wine px-6 py-3 text-[11px] font-medium uppercase tracking-[0.1em] text-white transition-colors hover:bg-wine-light">
+          {canCreate ? <button onClick={() => { setForm({ nombre: '', negocio: '', whatsapp: '' }); setPlantilla('clasico'); setErrors({}); setCreating(true); }} className="flex cursor-pointer items-center gap-2 bg-wine px-6 py-3 text-[11px] font-medium uppercase tracking-[0.1em] text-white transition-colors hover:bg-wine-light">
             <Plus size={14} /> Nuevo
           </button> : null}
         </m.div>
@@ -145,7 +148,7 @@ function MisCatalogos() {
       {creating && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" onClick={() => !saving && setCreating(false)}>
           <div className="absolute inset-0 bg-black/40" />
-          <form onSubmit={handleCreate} onClick={(e) => e.stopPropagation()} className="relative w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
+          <form onSubmit={handleCreate} onClick={(e) => e.stopPropagation()} className="relative w-full max-h-[92vh] max-w-2xl overflow-y-auto rounded-xl bg-white p-6 shadow-xl">
             <button type="button" onClick={() => setCreating(false)} aria-label="Cerrar" className="absolute right-4 top-4 cursor-pointer text-stone-400 hover:text-stone-600"><X size={18} /></button>
             <h2 className="mb-1 text-xl font-semibold text-stone-800" style={{ fontFamily: 'var(--font-display)' }}>Nuevo catálogo</h2>
             <p className="mb-5 text-xs text-stone-400">Luego elegirás diseño, productos y precios.</p>
@@ -158,6 +161,8 @@ function MisCatalogos() {
             <label className="mb-1 mt-4 block text-xs text-stone-500" htmlFor="c-wa">WhatsApp de contacto</label>
             <input id="c-wa" className={field} inputMode="tel" value={form.whatsapp} onChange={(e) => setForm({ ...form, whatsapp: e.target.value })} placeholder="3001234567" required />
             {errors.whatsapp && <p className="mt-1 text-xs text-red-500">{errors.whatsapp}</p>}
+            <p className="mb-2 mt-5 text-xs text-stone-500">Diseño (podrás cambiarlo después sin perder nada)</p>
+            <DesignPicker value={plantilla} onChange={setPlantilla} primary="#5B0E16" accent="#C9A84C" />
             <div className="mt-6 flex justify-end gap-3">
               <button type="button" onClick={() => setCreating(false)} className="cursor-pointer px-4 py-2 text-sm text-stone-500 hover:text-stone-700">Cancelar</button>
               <button type="submit" disabled={saving} className="flex cursor-pointer items-center gap-2 bg-wine px-6 py-2.5 text-[11px] font-medium uppercase tracking-[0.1em] text-white hover:bg-wine-light disabled:opacity-50">{saving && <Loader2 size={14} className="animate-spin" />} Crear y editar</button>

@@ -6,6 +6,8 @@ import { Copy, ExternalLink, FileText, Loader2, Plus, ToggleLeft, ToggleRight, T
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/context/ToastProvider';
 import { request } from '@/hooks/useApi';
+import DesignPicker from '@/components/catalogos/DesignPicker';
+import type { Plantilla } from '@/lib/catalogos';
 import { publicUrl, type CatalogListItem } from '@/components/catalogos/catalog-api';
 
 interface UserOption { id: string; nombre: string; apellido: string; email: string }
@@ -95,6 +97,7 @@ function CreateForClient({ onClose }: { onClose: () => void }) {
   const [users, setUsers] = useState<UserOption[]>([]);
   const [owner, setOwner] = useState<UserOption | null>(null);
   const [form, setForm] = useState({ nombre: '', negocio: '', whatsapp: '' });
+  const [plantilla, setPlantilla] = useState<Plantilla>('clasico');
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -109,7 +112,7 @@ function CreateForClient({ onClose }: { onClose: () => void }) {
     if (!owner) return setErrors({ owner: 'Elige el cliente propietario' });
     setSaving(true); setErrors({});
     try {
-      const res = await request('POST', '/api/admin/catalogos', { nombre: form.nombre, ownerId: owner.id, configuracion: { negocio: form.negocio || form.nombre, whatsapp: form.whatsapp } });
+      const res = await request('POST', '/api/admin/catalogos', { nombre: form.nombre, ownerId: owner.id, configuracion: { negocio: form.negocio || form.nombre, whatsapp: form.whatsapp, plantilla } });
       if (!res.success) {
         const next: Record<string, string> = {};
         for (const d of res.error?.details ?? []) next[d.field.replace('configuracion.', '')] = d.message;
@@ -124,7 +127,7 @@ function CreateForClient({ onClose }: { onClose: () => void }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" onClick={() => !saving && onClose()}>
       <div className="absolute inset-0 bg-black/40" />
-      <form onSubmit={submit} onClick={(e) => e.stopPropagation()} className="relative w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
+      <form onSubmit={submit} onClick={(e) => e.stopPropagation()} className="relative w-full max-h-[92vh] max-w-2xl overflow-y-auto rounded-xl bg-white p-6 shadow-xl">
         <button type="button" onClick={onClose} aria-label="Cerrar" className="absolute right-4 top-4 cursor-pointer text-stone-400 hover:text-stone-600"><X size={18} /></button>
         <h2 className="mb-4 text-xl font-semibold text-stone-800" style={{ fontFamily: 'var(--font-display)' }}>Nuevo catálogo para un cliente</h2>
         <label className="mb-1 block text-xs text-stone-500" htmlFor="o-search">Cliente propietario</label>
@@ -144,6 +147,8 @@ function CreateForClient({ onClose }: { onClose: () => void }) {
         <label className="mb-1 mt-4 block text-xs text-stone-500" htmlFor="n-wa">WhatsApp de contacto del cliente</label>
         <input id="n-wa" className={field} inputMode="tel" value={form.whatsapp} onChange={(e) => setForm({ ...form, whatsapp: e.target.value })} required placeholder="3001234567" />
         {errors.whatsapp && <p className="mt-1 text-xs text-red-500">{errors.whatsapp}</p>}
+        <p className="mb-2 mt-5 text-xs text-stone-500">Diseño (se puede cambiar después sin perder nada)</p>
+        <DesignPicker value={plantilla} onChange={setPlantilla} primary="#5B0E16" accent="#C9A84C" />
         <div className="mt-6 flex justify-end gap-3"><button type="button" onClick={onClose} className="cursor-pointer px-4 py-2 text-sm text-stone-500">Cancelar</button><button type="submit" disabled={saving} className="flex cursor-pointer items-center gap-2 bg-wine px-6 py-2.5 text-[11px] font-medium uppercase tracking-[0.1em] text-white hover:bg-wine-light disabled:opacity-50">{saving && <Loader2 size={14} className="animate-spin" />} Crear y editar</button></div>
       </form>
     </div>
