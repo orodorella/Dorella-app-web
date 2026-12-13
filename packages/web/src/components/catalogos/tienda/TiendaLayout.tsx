@@ -2,7 +2,6 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { MapPin, Menu, MessageCircle, Search, X } from 'lucide-react';
 import type { PublicCatalog } from '@/lib/catalogos';
 import { categoriesOf, socialLinks, tiendaHref, tiendaWhatsapp, type Theme } from './tienda-utils';
@@ -38,8 +37,8 @@ export function Brand({ catalogo, theme, light, className = '' }: { catalogo: Pu
 interface HeaderProps {
   catalogo: PublicCatalog; slug: string; theme: Theme;
   categoria?: string | null; q?: string;
-  /** En la portada los filtros cambian sin recargar; en otras páginas se navega con enlaces normales. */
-  onFilter?: (next: { categoria?: string | null; q?: string }) => void;
+  /** Los filtros y la vuelta al inicio se resuelven en el navegador, sin pedir nada al servidor. */
+  onFilter: (next: { categoria?: string | null; q?: string }) => void;
 }
 
 export function TiendaHeader({ catalogo, slug, theme, categoria = null, q = '', onFilter }: HeaderProps) {
@@ -50,7 +49,6 @@ export function TiendaHeader({ catalogo, slug, theme, categoria = null, q = '', 
   const [text, setText] = useState(q);
   const searchId = useId();
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const router = useRouter();
 
   useEffect(() => setText(q), [q]);
   useEffect(() => {
@@ -63,20 +61,18 @@ export function TiendaHeader({ catalogo, slug, theme, categoria = null, q = '', 
 
   function change(value: string) {
     setText(value);
-    if (!onFilter) return;
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => onFilter({ q: value }), 200);
   }
   function submit(e: React.FormEvent) {
     e.preventDefault();
     if (timer.current) clearTimeout(timer.current);
-    if (onFilter) onFilter({ q: text });
-    else router.push(tiendaHref(slug, { q: text.trim() }));
+    onFilter({ q: text });
     setOpen(false);
   }
   const go = (cat: string | null) => (e: React.MouseEvent) => {
     setOpen(false);
-    if (onFilter) { e.preventDefault(); onFilter({ categoria: cat, q: '' }); window.scrollTo({ top: 0 }); }
+    e.preventDefault(); onFilter({ categoria: cat, q: '' });
   };
 
   const search = (idSuffix: string) => (
@@ -96,7 +92,7 @@ export function TiendaHeader({ catalogo, slug, theme, categoria = null, q = '', 
       {c.eslogan && <div className="px-4 py-1.5 text-center text-[11px] tracking-[0.18em] uppercase" style={{ background: theme.dark, color: theme.onDark }}>{c.eslogan}</div>}
       <div className="mx-auto flex h-16 max-w-[1280px] items-center gap-3 px-4 sm:px-8">
         <button type="button" onClick={() => setOpen(true)} aria-label="Abrir menú" aria-expanded={open} className="-ml-2 flex h-11 w-11 cursor-pointer items-center justify-center text-stone-700 md:hidden"><Menu size={22} /></button>
-        <Link href={tiendaHref(slug)} onClick={go(null)} aria-label={`${c.negocio}: inicio`} className="min-w-0 shrink-0"><Brand catalogo={catalogo} theme={theme} /></Link>
+        <Link prefetch={false} href={tiendaHref(slug)} onClick={go(null)} aria-label={`${c.negocio}: inicio`} className="min-w-0 shrink-0"><Brand catalogo={catalogo} theme={theme} /></Link>
         <div className="mx-auto hidden w-full max-w-md md:block">{search('-d')}</div>
         <div className="ml-auto flex items-center gap-2 md:ml-0">
           {wa && (
@@ -108,9 +104,9 @@ export function TiendaHeader({ catalogo, slug, theme, categoria = null, q = '', 
       </div>
       <nav aria-label="Categorías" className="hidden border-t border-stone-100 md:block">
         <ul className="mx-auto flex max-w-[1280px] items-center gap-8 overflow-x-auto px-8">
-          <li><Link href={tiendaHref(slug)} onClick={go(null)} aria-current={!categoria && !q ? 'page' : undefined} className={linkCls(!categoria && !q)}>Inicio{underline(!categoria && !q)}</Link></li>
+          <li><Link prefetch={false} href={tiendaHref(slug)} onClick={go(null)} aria-current={!categoria && !q ? 'page' : undefined} className={linkCls(!categoria && !q)}>Inicio{underline(!categoria && !q)}</Link></li>
           {categorias.map((cat) => (
-            <li key={cat.nombre}><Link href={tiendaHref(slug, { categoria: cat.nombre })} onClick={go(cat.nombre)} aria-current={categoria === cat.nombre ? 'page' : undefined} className={linkCls(categoria === cat.nombre)}>{cat.nombre}{underline(categoria === cat.nombre)}</Link></li>
+            <li key={cat.nombre}><Link prefetch={false} href={tiendaHref(slug, { categoria: cat.nombre })} onClick={go(cat.nombre)} aria-current={categoria === cat.nombre ? 'page' : undefined} className={linkCls(categoria === cat.nombre)}>{cat.nombre}{underline(categoria === cat.nombre)}</Link></li>
           ))}
         </ul>
       </nav>
@@ -122,7 +118,7 @@ export function TiendaHeader({ catalogo, slug, theme, categoria = null, q = '', 
             <div className="flex h-16 items-center justify-between border-b border-stone-100 px-4"><Brand catalogo={catalogo} theme={theme} /><button type="button" onClick={() => setOpen(false)} aria-label="Cerrar" className="flex h-11 w-11 cursor-pointer items-center justify-center text-stone-500"><X size={20} /></button></div>
             <div className="p-4">{search('-m')}</div>
             <nav aria-label="Categorías (móvil)" className="flex-1 overflow-y-auto px-4 pb-6">
-              <Link href={tiendaHref(slug)} onClick={go(null)} className="block border-b border-stone-100 py-3.5 text-[15px] text-stone-800">Inicio</Link>
+              <Link prefetch={false} href={tiendaHref(slug)} onClick={go(null)} className="block border-b border-stone-100 py-3.5 text-[15px] text-stone-800">Inicio</Link>
               {categorias.map((cat) => (
                 <Link key={cat.nombre} href={tiendaHref(slug, { categoria: cat.nombre })} onClick={go(cat.nombre)} className="flex items-center justify-between border-b border-stone-100 py-3.5 text-[15px] text-stone-800"><span>{cat.nombre}</span><span className="text-xs text-stone-400">{cat.count}</span></Link>
               ))}
@@ -134,7 +130,7 @@ export function TiendaHeader({ catalogo, slug, theme, categoria = null, q = '', 
   );
 }
 
-export function TiendaFooter({ catalogo, slug, theme }: { catalogo: PublicCatalog; slug: string; theme: Theme }) {
+export function TiendaFooter({ catalogo, slug, theme, onFilter }: { catalogo: PublicCatalog; slug: string; theme: Theme; onFilter: HeaderProps['onFilter'] }) {
   const c = catalogo.configuracion;
   const wa = tiendaWhatsapp(c);
   const socials = socialLinks(c);
@@ -164,7 +160,7 @@ export function TiendaFooter({ catalogo, slug, theme }: { catalogo: PublicCatalo
           <div>
             <h2 className="text-[11px] font-semibold uppercase tracking-[0.2em] opacity-60">Explora</h2>
             <ul className="mt-4 space-y-3 text-sm">
-              {categorias.map((cat) => <li key={cat.nombre}><Link href={tiendaHref(slug, { categoria: cat.nombre })} className="underline-offset-4 hover:underline">{cat.nombre}</Link></li>)}
+              {categorias.map((cat) => <li key={cat.nombre}><Link prefetch={false} href={tiendaHref(slug, { categoria: cat.nombre })} onClick={(e) => { e.preventDefault(); onFilter({ categoria: cat.nombre, q: '' }); }} className="underline-offset-4 hover:underline">{cat.nombre}</Link></li>)}
             </ul>
           </div>
         )}
@@ -180,7 +176,7 @@ export function TiendaShell({ catalogo, slug, theme, categoria, q, onFilter, chi
       <style>{TIENDA_CSS}</style>
       <TiendaHeader catalogo={catalogo} slug={slug} theme={theme} categoria={categoria} q={q} onFilter={onFilter} />
       {children}
-      <TiendaFooter catalogo={catalogo} slug={slug} theme={theme} />
+      <TiendaFooter catalogo={catalogo} slug={slug} theme={theme} onFilter={onFilter} />
     </div>
   );
 }

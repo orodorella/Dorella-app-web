@@ -2,23 +2,20 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { cache } from 'react';
 import { serverFetch } from '@/lib/api-client';
-import type { PublicCatalog, PublicProduct } from '@/lib/catalogos';
+import type { PublicCatalog } from '@/lib/catalogos';
 import ProductoPublico from './ProductoPublicoClient';
-import TiendaProducto from '@/components/catalogos/tienda/TiendaProducto';
+import TiendaApp from '@/components/catalogos/tienda/TiendaApp';
 
 interface Props { params: Promise<{ slug: string; productId: string }> }
 export const dynamic = 'force-dynamic';
 
-type Data = { catalogo: Pick<PublicCatalog, 'nombre' | 'configuracion'>; producto: PublicProduct };
-
+// Una sola consulta al API por visita: la ficha sale del mismo catálogo (misma lista blanca, misma visibilidad y mismos precios
+// que la lista). Antes eran dos consultas encadenadas (producto y luego catálogo) y cada una repetía el trabajo de la base.
 const load = cache(async function load(slug: string, productId: string) {
-  const res = await serverFetch<Data>(`/api/catalogos/p/${encodeURIComponent(slug)}/productos/${encodeURIComponent(productId)}`, { cache: 'no-store' });
-  return res.success ? res.data : null;
-});
-
-const loadCatalogo = cache(async function loadCatalogo(slug: string) {
   const res = await serverFetch<PublicCatalog>(`/api/catalogos/p/${encodeURIComponent(slug)}`, { cache: 'no-store' });
-  return res.success ? res.data : null;
+  if (!res.success) return null;
+  const producto = res.data.productos.find((p) => p.id === productId);
+  return producto ? { catalogo: res.data, producto } : null;
 });
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -33,11 +30,6 @@ export default async function ProductoPublicoPage({ params }: Props) {
   const { slug, productId } = await params;
   const data = await load(slug, productId);
   if (!data) notFound();
-  // Tienda web: la ficha vive dentro de la tienda (menú de categorías, relacionados), así que necesita el catálogo completo.
-  if (data.catalogo.configuracion.plantilla === 'tienda') {
-    const completo = await loadCatalogo(slug);
-    const producto = completo?.productos.find((p) => p.id === data.producto.id);
-    if (completo && producto) return <TiendaProducto catalogo={completo} slug={slug} producto={producto} />;
-  }
-  return <ProductoPublico slug={slug} catalogo={data.catalogo} producto={data.producto} />;
+  if (data.catalogo.configuracion.plantilla === 'tienda') return <TiendaApp catalogo={data.catalogo} slug={slug} initialProductId={productId} />;
+  return <ProductoPublico slug={slug} catalogo={{ nombre: data.catalogo.nombre, configuracion: data.catalogo.configuracion }} producto={data.producto} />;
 }

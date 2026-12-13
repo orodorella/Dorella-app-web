@@ -1,9 +1,10 @@
 'use client';
 
-import Image from 'next/image';
+import { useState } from 'react';
 import Link from 'next/link';
 import { formatPrice, type PublicProduct } from '@/lib/catalogos';
 import { SERIF } from './TiendaLayout';
+import TiendaImg from './TiendaImg';
 import type { Theme } from './tienda-utils';
 
 export function TiendaPrice({ producto, mostrar, theme, className = '' }: { producto: PublicProduct; mostrar: boolean; theme: Theme; className?: string }) {
@@ -12,16 +13,27 @@ export function TiendaPrice({ producto, mostrar, theme, className = '' }: { prod
   return null;
 }
 
-export default function TiendaProductCard({ producto, slug, theme, mostrarPrecios, priority, index = 0 }: { producto: PublicProduct; slug: string; theme: Theme; mostrarPrecios: boolean; priority?: boolean; index?: number }) {
+const CARD_WIDTHS = [240, 360, 480, 720];
+const CARD_SIZES = '(max-width:768px) 50vw, (max-width:1280px) 33vw, 25vw';
+
+export default function TiendaProductCard({ producto, slug, theme, mostrarPrecios, priority, index = 0, onOpen }: { producto: PublicProduct; slug: string; theme: Theme; mostrarPrecios: boolean; priority?: boolean; index?: number; onOpen: (p: PublicProduct) => void }) {
   const second = producto.imagenes[1];
+  // La segunda foto solo se pide cuando alguien apunta a la tarjeta: no duplica el peso de la cuadrícula.
+  const [hover, setHover] = useState(false);
   return (
-    <article className="tw-rise group" style={{ animationDelay: `${Math.min(index, 8) * 40}ms` }} data-testid="tienda-card">
-      <Link href={`/c/${slug}/p/${producto.id}`} className="block focus-visible:outline-none" aria-label={`Ver detalles de ${producto.nombre}`}>
+    <article className="tw-rise group" style={{ animationDelay: `${Math.min(index, 8) * 40}ms` }} data-testid="tienda-card" onPointerEnter={() => second && setHover(true)} onFocus={() => second && setHover(true)}>
+      <Link
+        href={`/c/${slug}/p/${producto.id}`}
+        prefetch={false}
+        onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return; e.preventDefault(); onOpen(producto); }}
+        className="block focus-visible:outline-none"
+        aria-label={`Ver detalles de ${producto.nombre}`}
+      >
         <div className={`relative aspect-[4/5] overflow-hidden bg-stone-100 ${theme.radius === 'rounded-none' ? '' : 'rounded-xl'}`}>
           {producto.imagen ? (
             <>
-              <Image src={producto.imagen} alt={producto.nombre} fill priority={priority} sizes="(max-width:768px) 50vw, (max-width:1280px) 33vw, 25vw" className={`object-cover transition-all duration-700 ${second ? 'group-hover:opacity-0' : 'group-hover:scale-[1.04]'}`} />
-              {second && <Image src={second} alt="" fill sizes="(max-width:768px) 50vw, 25vw" className="object-cover opacity-0 transition-opacity duration-700 group-hover:opacity-100" />}
+              <TiendaImg src={producto.imagen} alt={producto.nombre} widths={CARD_WIDTHS} sizes={CARD_SIZES} eager={priority} className={`absolute inset-0 h-full w-full object-cover transition-all duration-700 ${second ? 'group-hover:opacity-0' : 'group-hover:scale-[1.04]'}`} />
+              {second && hover && <TiendaImg src={second} alt="" widths={CARD_WIDTHS} sizes={CARD_SIZES} className="absolute inset-0 h-full w-full object-cover opacity-0 transition-opacity duration-700 group-hover:opacity-100" />}
             </>
           ) : <div className="flex h-full items-center justify-center text-sm text-stone-300">Sin imagen</div>}
         </div>

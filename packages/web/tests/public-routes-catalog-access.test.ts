@@ -24,3 +24,12 @@ describe('canUseCatalogs (interfaz; el API decide)', () => {
     expect(canUseCatalogs(null)).toBe(false);
   });
 });
+
+describe('tienda pública y sesión', () => {
+  it('las direcciones /c/… se reconocen como tienda pública; el resto de la web no', async () => {
+    const { isPublicStorefront } = await import('../src/lib/public-routes');
+    expect(isPublicStorefront('/c/joyas-ana')).toBe(true);
+    expect(isPublicStorefront('/c/joyas-ana/p/abc?x=1')).toBe(true);
+    for (const p of ['/', '/catalogo', '/mis-catalogos', '/checkout', '/admin', '/carrito', null, undefined, '']) expect(isPublicStorefront(p as string)).toBe(false);
+  });
+});
