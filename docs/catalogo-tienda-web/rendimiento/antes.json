@@ -1,0 +1,402 @@
+{
+ "joyas-ana-tienda|escritorio": {
+  "n": 6,
+  "resumen": {
+   "tarjetas_visibles_ms": {
+    "p50": 2123,
+    "p95": 3061
+   },
+   "hidratado_ms": {
+    "p50": 2223,
+    "p95": 3325
+   },
+   "ttfb_ms": {
+    "p50": 1490,
+    "p95": 2461
+   },
+   "fcp_ms": {
+    "p50": 1972,
+    "p95": 2844
+   },
+   "lcp_ms": {
+    "p50": 2008,
+    "p95": 3052
+   },
+   "load_ms": {
+    "p50": 2310,
+    "p95": 5804
+   },
+   "kb_total": {
+    "p50": 958,
+    "p95": 958
+   },
+   "kb_js": {
+    "p50": 174,
+    "p95": 174
+   },
+   "kb_img": {
+    "p50": 655,
+    "p95": 655
+   },
+   "kb_html": {
+    "p50": 18,
+    "p95": 18
+   },
+   "peticiones": {
+    "p50": 34,
+    "p95": 34
+   },
+   "imagenes": {
+    "p50": 8,
+    "p95": 8
+   },
+   "dom_nodos": {
+    "p50": 593,
+    "p95": 600
+   },
+   "ficha_visible_ms": {
+    "p50": 2610,
+    "p95": 3111
+   },
+   "ficha_foto_ms": {
+    "p50": 2610,
+    "p95": 3111
+   },
+   "ficha_interactiva_ms": {
+    "p50": 2610,
+    "p95": 3111
+   },
+   "ficha_peticiones": {
+    "p50": 2,
+    "p95": 2
+   },
+   "ficha_hacia_servidor": {
+    "p50": 2,
+    "p95": 2
+   },
+   "volver_ms": {
+    "p50": 198,
+    "p95": 280
+   },
+   "categoria_ms": {
+    "p50": 26,
+    "p95": 33
+   },
+   "busqueda_ms": {
+    "p50": 390,
+    "p95": 604
+   },
+   "errores_consola": {
+    "p50": 4,
+    "p95": 4
+   }
+  },
+  "errores": [
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ]
+ },
+ "joyas-ana-tienda|movil": {
+  "n": 5,
+  "resumen": {
+   "tarjetas_visibles_ms": {
+    "p50": 3052,
+    "p95": 7294
+   },
+   "hidratado_ms": {
+    "p50": 6620,
+    "p95": 8023
+   },
+   "ttfb_ms": {
+    "p50": 1289,
+    "p95": 2313
+   },
+   "fcp_ms": {
+    "p50": 3956,
+    "p95": 4864
+   },
+   "lcp_ms": {
+    "p50": 5592,
+    "p95": 7844
+   },
+   "load_ms": {
+    "p50": 6492,
+    "p95": 9102
+   },
+   "kb_total": {
+    "p50": 955,
+    "p95": 955
+   },
+   "kb_js": {
+    "p50": 174,
+    "p95": 174
+   },
+   "kb_img": {
+    "p50": 655,
+    "p95": 655
+   },
+   "kb_html": {
+    "p50": 18,
+    "p95": 18
+   },
+   "peticiones": {
+    "p50": 32,
+    "p95": 32
+   },
+   "imagenes": {
+    "p50": 8,
+    "p95": 8
+   },
+   "dom_nodos": {
+    "p50": 603,
+    "p95": 603
+   },
+   "ficha_visible_ms": {
+    "p50": 3121,
+    "p95": 3911
+   },
+   "ficha_foto_ms": {
+    "p50": 3122,
+    "p95": 3911
+   },
+   "ficha_interactiva_ms": {
+    "p50": 3121,
+    "p95": 3911
+   },
+   "ficha_peticiones": {
+    "p50": 2,
+    "p95": 2
+   },
+   "ficha_hacia_servidor": {
+    "p50": 2,
+    "p95": 2
+   },
+   "volver_ms": {
+    "p50": 796,
+    "p95": 1387
+   },
+   "categoria_ms": {
+    "p50": 136,
+    "p95": 279
+   },
+   "busqueda_ms": {
+    "p50": 417,
+    "p95": 660
+   },
+   "errores_consola": {
+    "p50": 4,
+    "p95": 4
+   }
+  },
+  "errores": [
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ]
+ },
+ "tienda-grande|escritorio": {
+  "n": 6,
+  "resumen": {
+   "tarjetas_visibles_ms": {
+    "p50": 1872,
+    "p95": 3452
+   },
+   "hidratado_ms": {
+    "p50": 1936,
+    "p95": 4028
+   },
+   "ttfb_ms": {
+    "p50": 1245,
+    "p95": 1779
+   },
+   "fcp_ms": {
+    "p50": 1704,
+    "p95": 2668
+   },
+   "lcp_ms": {
+    "p50": 1744,
+    "p95": 3068
+   },
+   "load_ms": {
+    "p50": 1800,
+    "p95": 3280
+   },
+   "kb_total": {
+    "p50": 894,
+    "p95": 894
+   },
+   "kb_js": {
+    "p50": 174,
+    "p95": 174
+   },
+   "kb_img": {
+    "p50": 541,
+    "p95": 541
+   },
+   "kb_html": {
+    "p50": 68,
+    "p95": 68
+   },
+   "peticiones": {
+    "p50": 33,
+    "p95": 33
+   },
+   "imagenes": {
+    "p50": 7,
+    "p95": 7
+   },
+   "dom_nodos": {
+    "p50": 4177,
+    "p95": 4189
+   },
+   "ficha_visible_ms": {
+    "p50": 2415,
+    "p95": 2810
+   },
+   "ficha_foto_ms": {
+    "p50": 2415,
+    "p95": 2810
+   },
+   "ficha_interactiva_ms": {
+    "p50": 2415,
+    "p95": 2810
+   },
+   "ficha_peticiones": {
+    "p50": 2,
+    "p95": 2
+   },
+   "ficha_hacia_servidor": {
+    "p50": 2,
+    "p95": 2
+   },
+   "volver_ms": {
+    "p50": 439,
+    "p95": 538
+   },
+   "categoria_ms": {
+    "p50": 264,
+    "p95": 469
+   },
+   "busqueda_ms": {
+    "p50": 796,
+    "p95": 1398
+   },
+   "errores_consola": {
+    "p50": 4,
+    "p95": 4
+   }
+  },
+  "errores": [
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ]
+ },
+ "tienda-grande|movil": {
+  "n": 5,
+  "resumen": {
+   "tarjetas_visibles_ms": {
+    "p50": 3621,
+    "p95": 15889
+   },
+   "hidratado_ms": {
+    "p50": 10619,
+    "p95": 17450
+   },
+   "ttfb_ms": {
+    "p50": 1795,
+    "p95": 2181
+   },
+   "fcp_ms": {
+    "p50": 5124,
+    "p95": 6244
+   },
+   "lcp_ms": {
+    "p50": 5124,
+    "p95": 15788
+   },
+   "load_ms": {
+    "p50": 9413,
+    "p95": 13425
+   },
+   "kb_total": {
+    "p50": 887,
+    "p95": 894
+   },
+   "kb_js": {
+    "p50": 174,
+    "p95": 174
+   },
+   "kb_img": {
+    "p50": 541,
+    "p95": 541
+   },
+   "kb_html": {
+    "p50": 68,
+    "p95": 68
+   },
+   "peticiones": {
+    "p50": 28,
+    "p95": 33
+   },
+   "imagenes": {
+    "p50": 7,
+    "p95": 7
+   },
+   "dom_nodos": {
+    "p50": 4189,
+    "p95": 4189
+   },
+   "ficha_visible_ms": {
+    "p50": 3821,
+    "p95": 4898
+   },
+   "ficha_foto_ms": {
+    "p50": 3821,
+    "p95": 4899
+   },
+   "ficha_interactiva_ms": {
+    "p50": 3821,
+    "p95": 4898
+   },
+   "ficha_peticiones": {
+    "p50": 7,
+    "p95": 7
+   },
+   "ficha_hacia_servidor": {
+    "p50": 7,
+    "p95": 7
+   },
+   "volver_ms": {
+    "p50": 6858,
+    "p95": 9002
+   },
+   "categoria_ms": {
+    "p50": 170,
+    "p95": 323
+   },
+   "busqueda_ms": {
+    "p50": 673,
+    "p95": 921
+   },
+   "errores_consola": {
+    "p50": 4,
+    "p95": 4
+   }
+  },
+  "errores": [
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ]
+ }
+}

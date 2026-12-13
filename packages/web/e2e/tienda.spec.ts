@@ -9,6 +9,15 @@ const NOMBRE_SKU = process.env.E2E_SKU_NOMBRE || 'Balin Diamantado #3';
 const shotDir = 'e2e/capturas';
 fs.mkdirSync(shotDir, { recursive: true });
 
+// Las pruebas locales no tienen Cloudflare: /cdn-cgi/image/… se atiende devolviendo el original (como haría el borde sin redimensionar).
+test.beforeEach(async ({ page }) => {
+  await page.route('**/cdn-cgi/image/**', async (route) => {
+    const m = route.request().url().match(/cdn-cgi\/image\/[^/]+\/(https?:\/\/.+)$/);
+    if (!m) return route.abort();
+    const r = await fetch(m[1]); await route.fulfill({ status: 200, contentType: r.headers.get('content-type') ?? 'image/webp', body: Buffer.from(await r.arrayBuffer()) });
+  });
+});
+
 const shot = (page: Page, name: string, full = true) => page.screenshot({ path: `${shotDir}/${test.info().project.name}-${name}.png`, fullPage: full });
 const esMovil = () => test.info().project.name === 'movil';
 /** El buscador de escritorio está en la cabecera; en móvil, dentro del menú. */
@@ -187,5 +196,74 @@ test.describe('Tienda web — editor y permisos', () => {
     await login(page, 'detal@dorella.test');
     await page.goto('/mis-catalogos');
     await expect(page.getByRole('button', { name: /nuevo/i })).toHaveCount(0);
+  });
+});
+
+test.describe('Tienda web — navegación instantánea', () => {
+  const peticionesAlServidor = (page: Page) => { const urls: string[] = []; page.on('request', (r) => { if (/_rsc=|\/c\/[^/]+(\/p\/[^/]+)?(\?|$)/.test(r.url()) && r.resourceType() !== 'document') urls.push(r.url()); }); return urls; };
+
+  test('abrir ficha, volver, cambiar de categoría y buscar NO piden páginas al servidor y no dejan errores en consola', async ({ page }) => {
+    const errores: string[] = []; page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) errores.push(m.text()); }); page.on('pageerror', (e) => errores.push('pageerror ' + e.message));
+    const rsc = peticionesAlServidor(page);
+    await page.goto(`/c/${SLUG}`);
+    await page.waitForFunction(() => { const el = document.querySelector('[data-testid=tienda-card] a'); return el && Object.keys(el).some((k) => k.startsWith('__reactProps')); });
+    const nombre = (await page.getByTestId('tienda-card').first().locator('h3').textContent())!;
+    await page.getByTestId('tienda-card').first().click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(nombre, { timeout: 1500 }); // instantáneo, sin esperar al servidor
+    await expect(page).toHaveURL(new RegExp(`/c/${SLUG}/p/`));
+    await page.goBack();
+    await expect(page.getByTestId('tienda-hero')).toBeVisible({ timeout: 1500 });
+    await expect(page).toHaveURL(new RegExp(`/c/${SLUG}$`));
+    await page.goForward();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(nombre, { timeout: 1500 });
+    await page.goBack();
+    if (!esMovil()) { await page.getByRole('navigation', { name: 'Categorías' }).getByRole('link', { name: 'Dijes' }).click(); await expect(page.getByRole('heading', { level: 1 })).toHaveText('Dijes', { timeout: 1500 }); }
+    await page.waitForTimeout(800);
+    expect(rsc, 'peticiones de páginas al servidor durante la navegación').toEqual([]);
+    expect(errores, errores.join(' | ')).toEqual([]);
+  });
+
+  test('al volver al catálogo se conserva la categoría elegida y la posición de desplazamiento', async ({ page }) => {
+    await page.goto(`/c/${SLUG}?categoria=Anillos`);
+    await page.waitForFunction(() => { const el = document.querySelector('[data-testid=tienda-card] a'); return el && Object.keys(el).some((k) => k.startsWith('__reactProps')); });
+    await page.evaluate(() => window.scrollTo(0, 500));
+    // Posición real al salir (Playwright desplaza la tarjeta a la vista antes del clic)
+    await page.evaluate(() => { document.addEventListener('click', () => { (window as unknown as { __y: number }).__y = window.scrollY; }, true); });
+    await page.getByTestId('tienda-card').nth(2).click();
+    await expect(page).toHaveURL(new RegExp(`/c/${SLUG}/p/`));
+    const salida = await page.evaluate(() => (window as unknown as { __y: number }).__y);
+    expect(salida).toBeGreaterThan(100);
+    await page.goBack();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Anillos');
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(salida - 5);
+    expect(Math.abs((await page.evaluate(() => window.scrollY)) - salida)).toBeLessThan(6);
+  });
+
+  test('enlace directo a una ficha (recarga o compartido): se ve completa y «Atrás» no rompe nada', async ({ page, request }) => {
+    const api = await (await request.get(`${API}/api/catalogos/p/${SLUG}`)).json();
+    const p = api.data.productos[3];
+    const r = await page.goto(`/c/${SLUG}/p/${p.id}`);
+    expect(r?.status()).toBe(200);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(p.nombre);
+    await expect(page.getByTestId('tienda-whatsapp')).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(p.nombre);
+    await page.getByRole('link', { name: /seguir viendo la tienda/i }).click();
+    await expect(page.getByTestId('tienda-hero')).toBeVisible({ timeout: 1500 });
+  });
+
+  test('aislamiento: la ficha de un producto que no pertenece al catálogo o está oculto responde 404', async ({ page, request }) => {
+    const beto = await (await request.get(`${API}/api/catalogos/p/tienda-beto`)).json();
+    const ajeno = beto.data.productos.map((p: { id: string }) => p.id).find((id: string) => true);
+    const minima = await (await request.get(`${API}/api/catalogos/p/tienda-minima`)).json();
+    const enMinima = new Set(minima.data.productos.map((p: { id: string }) => p.id));
+    const noEsDeMinima = beto.data.productos.map((p: { id: string }) => p.id).find((id: string) => !enMinima.has(id)) ?? ajeno;
+    expect((await page.goto(`/c/tienda-minima/p/${noEsDeMinima}`))?.status()).toBe(404);
+    expect((await request.get(`${API}/api/catalogos/p/tienda-minima/productos/${noEsDeMinima}`)).status()).toBe(404);
+    const oculto = await (await request.get(`${API}/api/products?search=${encodeURIComponent(OCULTO)}&pageSize=5`)).json();
+    const idOculto = oculto.data.find((x: { nombre: string }) => x.nombre === OCULTO)?.id;
+    expect(idOculto).toBeTruthy();
+    expect((await page.goto(`/c/${SLUG}/p/${idOculto}`))?.status()).toBe(404); // oculto en este catálogo
+    expect((await page.goto(`/c/${SLUG}/p/00000000-0000-0000-0000-000000000000`))?.status()).toBe(404);
   });
 });

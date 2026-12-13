@@ -1,0 +1,378 @@
+{
+ "joyas-ana-tienda|escritorio": {
+  "n": 6,
+  "resumen": {
+   "tarjetas_visibles_ms": {
+    "p50": 1125,
+    "p95": 1877
+   },
+   "hidratado_ms": {
+    "p50": 1169,
+    "p95": 1937
+   },
+   "ttfb_ms": {
+    "p50": 531,
+    "p95": 871
+   },
+   "fcp_ms": {
+    "p50": 864,
+    "p95": 1376
+   },
+   "lcp_ms": {
+    "p50": 888,
+    "p95": 1788
+   },
+   "load_ms": {
+    "p50": 1084,
+    "p95": 1950
+   },
+   "kb_total": {
+    "p50": 364,
+    "p95": 364
+   },
+   "kb_js": {
+    "p50": 176,
+    "p95": 176
+   },
+   "kb_img": {
+    "p50": 66,
+    "p95": 66
+   },
+   "kb_html": {
+    "p50": 18,
+    "p95": 18
+   },
+   "peticiones": {
+    "p50": 30,
+    "p95": 30
+   },
+   "imagenes": {
+    "p50": 9,
+    "p95": 9
+   },
+   "dom_nodos": {
+    "p50": 461,
+    "p95": 464
+   },
+   "ficha_visible_ms": {
+    "p50": 23,
+    "p95": 37
+   },
+   "ficha_foto_ms": {
+    "p50": 165,
+    "p95": 257
+   },
+   "ficha_interactiva_ms": {
+    "p50": 23,
+    "p95": 37
+   },
+   "ficha_peticiones": {
+    "p50": 1,
+    "p95": 2
+   },
+   "ficha_hacia_servidor": {
+    "p50": 0,
+    "p95": 0
+   },
+   "volver_ms": {
+    "p50": 109,
+    "p95": 145
+   },
+   "categoria_ms": {
+    "p50": 8,
+    "p95": 11
+   },
+   "busqueda_ms": {
+    "p50": 292,
+    "p95": 373
+   },
+   "errores_consola": {
+    "p50": 0,
+    "p95": 0
+   }
+  },
+  "errores": []
+ },
+ "joyas-ana-tienda|movil": {
+  "n": 6,
+  "resumen": {
+   "tarjetas_visibles_ms": {
+    "p50": 2992,
+    "p95": 4119
+   },
+   "hidratado_ms": {
+    "p50": 3462,
+    "p95": 4617
+   },
+   "ttfb_ms": {
+    "p50": 654,
+    "p95": 737
+   },
+   "fcp_ms": {
+    "p50": 1780,
+    "p95": 2180
+   },
+   "lcp_ms": {
+    "p50": 1780,
+    "p95": 2180
+   },
+   "load_ms": {
+    "p50": 3020,
+    "p95": 3569
+   },
+   "kb_total": {
+    "p50": 458,
+    "p95": 458
+   },
+   "kb_js": {
+    "p50": 176,
+    "p95": 176
+   },
+   "kb_img": {
+    "p50": 160,
+    "p95": 160
+   },
+   "kb_html": {
+    "p50": 18,
+    "p95": 18
+   },
+   "peticiones": {
+    "p50": 33,
+    "p95": 33
+   },
+   "imagenes": {
+    "p50": 12,
+    "p95": 12
+   },
+   "dom_nodos": {
+    "p50": 470,
+    "p95": 470
+   },
+   "ficha_visible_ms": {
+    "p50": 101,
+    "p95": 162
+   },
+   "ficha_foto_ms": {
+    "p50": 588,
+    "p95": 882
+   },
+   "ficha_interactiva_ms": {
+    "p50": 101,
+    "p95": 162
+   },
+   "ficha_peticiones": {
+    "p50": 2,
+    "p95": 3
+   },
+   "ficha_hacia_servidor": {
+    "p50": 1,
+    "p95": 1
+   },
+   "volver_ms": {
+    "p50": 436,
+    "p95": 846
+   },
+   "categoria_ms": {
+    "p50": 40,
+    "p95": 101
+   },
+   "busqueda_ms": {
+    "p50": 379,
+    "p95": 443
+   },
+   "errores_consola": {
+    "p50": 0,
+    "p95": 0
+   }
+  },
+  "errores": []
+ },
+ "tienda-grande|escritorio": {
+  "n": 6,
+  "resumen": {
+   "tarjetas_visibles_ms": {
+    "p50": 730,
+    "p95": 810
+   },
+   "hidratado_ms": {
+    "p50": 818,
+    "p95": 923
+   },
+   "ttfb_ms": {
+    "p50": 487,
+    "p95": 517
+   },
+   "fcp_ms": {
+    "p50": 672,
+    "p95": 712
+   },
+   "lcp_ms": {
+    "p50": 816,
+    "p95": 1164
+   },
+   "load_ms": {
+    "p50": 752,
+    "p95": 1187
+   },
+   "kb_total": {
+    "p50": 353,
+    "p95": 353
+   },
+   "kb_js": {
+    "p50": 176,
+    "p95": 176
+   },
+   "kb_img": {
+    "p50": 43,
+    "p95": 43
+   },
+   "kb_html": {
+    "p50": 30,
+    "p95": 30
+   },
+   "peticiones": {
+    "p50": 28,
+    "p95": 28
+   },
+   "imagenes": {
+    "p50": 7,
+    "p95": 7
+   },
+   "dom_nodos": {
+    "p50": 438,
+    "p95": 438
+   },
+   "ficha_visible_ms": {
+    "p50": 9,
+    "p95": 21
+   },
+   "ficha_foto_ms": {
+    "p50": 147,
+    "p95": 217
+   },
+   "ficha_interactiva_ms": {
+    "p50": 9,
+    "p95": 21
+   },
+   "ficha_peticiones": {
+    "p50": 4,
+    "p95": 4
+   },
+   "ficha_hacia_servidor": {
+    "p50": 0,
+    "p95": 0
+   },
+   "volver_ms": {
+    "p50": 38,
+    "p95": 48
+   },
+   "categoria_ms": {
+    "p50": 10,
+    "p95": 15
+   },
+   "busqueda_ms": {
+    "p50": 270,
+    "p95": 333
+   },
+   "errores_consola": {
+    "p50": 0,
+    "p95": 0
+   }
+  },
+  "errores": []
+ },
+ "tienda-grande|movil": {
+  "n": 6,
+  "resumen": {
+   "tarjetas_visibles_ms": {
+    "p50": 1087,
+    "p95": 4191
+   },
+   "hidratado_ms": {
+    "p50": 2893,
+    "p95": 4516
+   },
+   "ttfb_ms": {
+    "p50": 531,
+    "p95": 718
+   },
+   "fcp_ms": {
+    "p50": 1572,
+    "p95": 2484
+   },
+   "lcp_ms": {
+    "p50": 2752,
+    "p95": 4188
+   },
+   "load_ms": {
+    "p50": 2780,
+    "p95": 4202
+   },
+   "kb_total": {
+    "p50": 443,
+    "p95": 443
+   },
+   "kb_js": {
+    "p50": 176,
+    "p95": 176
+   },
+   "kb_img": {
+    "p50": 133,
+    "p95": 133
+   },
+   "kb_html": {
+    "p50": 30,
+    "p95": 30
+   },
+   "peticiones": {
+    "p50": 30,
+    "p95": 30
+   },
+   "imagenes": {
+    "p50": 9,
+    "p95": 9
+   },
+   "dom_nodos": {
+    "p50": 446,
+    "p95": 446
+   },
+   "ficha_visible_ms": {
+    "p50": 96,
+    "p95": 111
+   },
+   "ficha_foto_ms": {
+    "p50": 645,
+    "p95": 899
+   },
+   "ficha_interactiva_ms": {
+    "p50": 96,
+    "p95": 111
+   },
+   "ficha_peticiones": {
+    "p50": 2,
+    "p95": 5
+   },
+   "ficha_hacia_servidor": {
+    "p50": 1,
+    "p95": 1
+   },
+   "volver_ms": {
+    "p50": 279,
+    "p95": 365
+   },
+   "categoria_ms": {
+    "p50": 75,
+    "p95": 121
+   },
+   "busqueda_ms": {
+    "p50": 469,
+    "p95": 518
+   },
+   "errores_consola": {
+    "p50": 0,
+    "p95": 0
+   }
+  },
+  "errores": []
+ }
+}
