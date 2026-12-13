@@ -370,11 +370,17 @@ export async function getCatalogoById(id: string, scope: Scope) {
 
 // ── Vista pública ───────────────────────────────────────────────────
 
+/**
+ * Catálogo público: UNA consulta (catálogo + estado del propietario). Inactivo o con el propietario desactivado:
+ * indistinguible de «no existe». Antes eran dos consultas encadenadas (catálogo y luego su propietario).
+ */
 async function publicCatalog(slug: string) {
-  const catalogo = await prisma.catalogo.findUnique({ where: { slug }, include: { user: { select: { isActive: true } } } });
-  // Inactivo o con el propietario desactivado: indistinguible de "no existe".
-  if (!catalogo || !catalogo.activo || !catalogo.user.isActive) return null;
-  return catalogo;
+  const rows = await prisma.$queryRaw<Array<{ id: string; nombre: string; configuracion: Prisma.JsonValue }>>`
+    SELECT c.id, c.nombre, c.configuracion
+    FROM catalogos c JOIN users u ON u.id = c.user_id
+    WHERE c.slug = ${slug} AND c.activo = true AND u.is_active = true
+    LIMIT 1`;
+  return rows[0] ?? null;
 }
 
 function publicConfig(config: CatalogConfig) {
@@ -405,13 +411,32 @@ function tiendaPublicConfig(config: CatalogConfig) {
   };
 }
 
-const publicProductSelect = { id: true, nombre: true, descripcion: true, imagenes: true, material: true, precioBase: true, categoryId: true, category: { select: { nombre: true } } } as const;
-
+type Num = Prisma.Decimal | number | string;
 type PublicRow = {
   productId: string;
-  precioPersonalizado: Prisma.Decimal | null;
-  product: { id: string; nombre: string; descripcion: string | null; imagenes: Prisma.JsonValue; material: string | null; precioBase: Prisma.Decimal; categoryId: string | null; category: { nombre: string } | null };
+  precioPersonalizado: Num | null;
+  product: { id: string; nombre: string; descripcion: string | null; imagenes: Prisma.JsonValue; material: string | null; precioBase: Num; categoryId: string | null; category: { nombre: string } | null };
 };
+
+/**
+ * Productos visibles y activos de un catálogo en UNA consulta con joins (antes: filas → productos → categorías, tres
+ * consultas encadenadas). Mismo filtro y mismo orden; `productId` acota a una sola ficha.
+ */
+async function publicRows(catalogoId: string, productId?: string): Promise<PublicRow[]> {
+  const rows = await prisma.$queryRaw<Array<{ product_id: string; precio_personalizado: Num | null; nombre: string; descripcion: string | null; imagenes: Prisma.JsonValue; material: string | null; precio_base: Num; category_id: string | null; categoria: string | null }>>`
+    SELECT cp.product_id, cp.precio_personalizado, p.nombre, p.descripcion, p.imagenes, p.material, p.precio_base, p.category_id, c.nombre AS categoria
+    FROM catalogo_productos cp
+    JOIN products p ON p.id = cp.product_id
+    LEFT JOIN categories c ON c.id = p.category_id
+    WHERE cp.catalogo_id = ${catalogoId}::uuid AND cp.visible = true AND p.is_active = true
+      AND (${productId ?? null}::uuid IS NULL OR cp.product_id = ${productId ?? null}::uuid)
+    ORDER BY cp.orden ASC, cp.product_id ASC`;
+  return rows.map((r) => ({
+    productId: r.product_id,
+    precioPersonalizado: r.precio_personalizado,
+    product: { id: r.product_id, nombre: r.nombre, descripcion: r.descripcion, imagenes: r.imagenes, material: r.material, precioBase: r.precio_base, categoryId: r.category_id, category: r.categoria == null ? null : { nombre: r.categoria } },
+  }));
+}
 
 /** Lista blanca: nunca precioBase, sku, stock, reglas ni datos del propietario. */
 function publicProduct(cp: PublicRow, catalogoId: string, config: CatalogConfig, rules: PriceRule[]) {
@@ -426,12 +451,7 @@ export async function getCatalogoPublico(slug: string) {
   const catalogo = await publicCatalog(slug);
   if (!catalogo) return null;
   const config = catalogo.configuracion as CatalogConfig;
-  const rules = await rulesOf(catalogo);
-  const rows = await prisma.catalogoProducto.findMany({
-    where: { catalogoId: catalogo.id, visible: true, product: { isActive: true } },
-    include: { product: { select: publicProductSelect } },
-    orderBy: { orden: 'asc' },
-  });
+  const [rules, rows] = await Promise.all([rulesOf(catalogo), publicRows(catalogo.id)]); // en paralelo, no encadenadas
   const productos = rows.map((cp) => publicProduct(cp, catalogo.id, config, rules));
   // Destacados: solo los que siguen visibles y activos (un producto oculto o inactivo nunca se filtra por esta vía).
   const visibles = new Set(productos.map((p) => p.id));
@@ -465,11 +485,9 @@ export async function buscarPorSkuPublico(slug: string, q: string) {
 export async function getProductoPublico(slug: string, productId: string) {
   const catalogo = await publicCatalog(slug);
   if (!catalogo) return null;
-  const cp = await prisma.catalogoProducto.findFirst({
-    where: { catalogoId: catalogo.id, productId, visible: true, product: { isActive: true } },
-    include: { product: { select: publicProductSelect } },
-  });
+  const [rows, rules] = await Promise.all([publicRows(catalogo.id, productId), rulesOf(catalogo)]);
+  const cp = rows[0];
   if (!cp) return null;
   const config = catalogo.configuracion as CatalogConfig;
-  return { catalogo: { nombre: config.negocio || catalogo.nombre, configuracion: publicConfig(config) }, producto: publicProduct(cp, catalogo.id, config, await rulesOf(catalogo)) };
+  return { catalogo: { nombre: config.negocio || catalogo.nombre, configuracion: publicConfig(config) }, producto: publicProduct(cp, catalogo.id, config, rules) };
 }

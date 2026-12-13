@@ -234,6 +234,29 @@ describe.skipIf(!TEST_DATABASE_URL)('Catálogos — diseño Tienda web', () => {
     });
   });
 
+  describe('consultas públicas (lectura optimizada)', () => {
+    it('una ficha solo se consulta desde el catálogo al que pertenece; otro catálogo, propietario desactivado o inactivo: 404', async () => {
+      const a = await nuevaTienda();
+      const b = await request(app).post('/api/catalogos').set(as('beto')).send({ nombre: 'Otra', configuracion: base, productIds: [P.arete] });
+      const slugB = b.body.data.slug as string;
+      expect((await request(app).get(`/api/catalogos/p/${a.slug}/productos/${P.anillo}`)).status).toBe(200);
+      expect((await request(app).get(`/api/catalogos/p/${slugB}/productos/${P.anillo}`)).status).toBe(404); // existe, pero no en ESE catálogo
+      expect((await request(app).get(`/api/catalogos/p/${slugB}/productos/${P.arete}`)).status).toBe(200);
+      await prisma.user.update({ where: { id: actors.beto.id }, data: { isActive: false } });
+      expect((await pub(slugB)).status).toBe(404);
+      expect((await request(app).get(`/api/catalogos/p/${slugB}/productos/${P.arete}`)).status).toBe(404);
+      await prisma.user.update({ where: { id: actors.beto.id }, data: { isActive: true } });
+      await request(app).post(`/api/catalogos/${a.id}/toggle`).set(as('ana'));
+      expect((await request(app).get(`/api/catalogos/p/${a.slug}/productos/${P.anillo}`)).status).toBe(404);
+    });
+    it('la ficha y la lista devuelven exactamente el mismo producto (precio, imágenes, categoría)', async () => {
+      const { id, slug } = await nuevaTienda();
+      await request(app).put(`/api/catalogos/${id}/reglas`).set(as('ana')).send({ reglas: [{ alcance: 'categoria', refId: K.anillos, tipo: 'porcentaje', valor: 10 }] });
+      const lista = (await pub(slug)).body.data.productos as Array<{ id: string }>;
+      for (const p of lista) expect((await request(app).get(`/api/catalogos/p/${slug}/productos/${p.id}`)).body.data.producto).toEqual(p);
+    });
+  });
+
   describe('permisos', () => {
     it('un cliente detal no puede crear tiendas web; un mayorista sí; administración crea para un mayorista', async () => {
       expect((await create('detal')).status).toBe(403);
