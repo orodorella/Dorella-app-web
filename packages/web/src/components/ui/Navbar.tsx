@@ -33,6 +33,9 @@ export default function Navbar() {
         ]
       : []),
   ];
+  // Con muchos enlaces (admin, comercial, mayorista con catálogos) la barra no cabe a 1024 px y el logo quedaba tapado:
+  // esos perfiles usan el menú móvil hasta 1280 px y una barra más compacta. Los demás conservan el diseño de siempre.
+  const denso = links.length >= 7;
 
   const isActive = (href: string) => (href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`));
 
@@ -45,14 +48,14 @@ export default function Navbar() {
   return (
     <>
       <nav className="sticky top-0 z-40 border-b border-stone-200 bg-white">
-        <div className="mx-auto flex h-[72px] max-w-[1200px] items-center justify-between px-6">
-          <Link href="/" className="cursor-pointer" onClick={() => setMobileOpen(false)}>
+        <div className={`mx-auto flex h-[72px] items-center justify-between gap-6 px-6 ${denso ? 'max-w-[1480px]' : 'max-w-[1200px]'}`}>
+          <Link href="/" className="shrink-0 cursor-pointer" onClick={() => setMobileOpen(false)}>
             <span className="font-logo text-[2rem] leading-none text-wine sm:text-[2.5rem]">D&apos;orella</span>
           </Link>
 
-          <div className="hidden items-center gap-9 lg:flex">
+          <div className={`hidden min-w-0 items-center ${denso ? 'gap-5 xl:flex 2xl:gap-8' : 'gap-9 lg:flex'}`}>
             {links.map((link) => {
-              const clase = `relative cursor-pointer pb-1 text-[11px] font-medium uppercase tracking-[0.18em] transition-colors duration-300 ${
+              const clase = `relative cursor-pointer whitespace-nowrap pb-1 text-[11px] font-medium uppercase ${denso ? 'tracking-[0.14em] 2xl:tracking-[0.18em]' : 'tracking-[0.18em]'} transition-colors duration-300 ${
                 isActive(link.href) ? 'text-wine' : 'text-stone-400 hover:text-stone-700'
               }`;
 
@@ -87,7 +90,7 @@ export default function Navbar() {
             })}
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex shrink-0 items-center gap-4">
             {!user && (
               <Link
                 href="/login"
@@ -119,7 +122,7 @@ export default function Navbar() {
               <>
                 <Link
                   href="/mi-perfil"
-                  className="group hidden cursor-pointer items-center gap-3 xl:flex"
+                  className={`group hidden shrink-0 cursor-pointer items-center gap-3 ${denso ? '2xl:flex' : 'xl:flex'}`}
                   onClick={() => setMobileOpen(false)}
                 >
                   <div className="flex h-8 w-8 items-center justify-center rounded-full bg-wine transition-colors group-hover:bg-wine-light">
@@ -149,7 +152,7 @@ export default function Navbar() {
 
             <button
               onClick={() => setMobileOpen(!mobileOpen)}
-              className="cursor-pointer p-2 text-stone-500 hover:text-stone-700 lg:hidden"
+              className={`cursor-pointer p-2 text-stone-500 hover:text-stone-700 ${denso ? 'xl:hidden' : 'lg:hidden'}`}
               aria-label="Menú"
             >
               {mobileOpen ? <X size={22} /> : <Menu size={22} />}
@@ -165,7 +168,7 @@ export default function Navbar() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -10 }}
             transition={{ duration: 0.2 }}
-            className="fixed inset-x-0 top-[72px] z-30 border-b border-stone-200 bg-white shadow-lg lg:hidden"
+            className={`fixed inset-x-0 top-[72px] z-30 border-b border-stone-200 bg-white shadow-lg ${denso ? 'xl:hidden' : 'lg:hidden'}`}
           >
             <div className="mx-auto max-w-[1200px] space-y-1 px-6 py-4">
               {links.map((link) => {
