@@ -74,6 +74,24 @@ describe('IP real del cliente detrás del servidor del web (limitadores reales, 
     expect((await asClient(app, '203.0.113.31', null)).status).toBe(429);
   });
 
+  it('/api/products (30 por minuto): con el secreto cada visitante cuenta aparte; sin secreto válido todos comparten el cupo', async () => {
+    config.env.WEB_PROXY_SECRET = SECRET;
+    const { generalLimiter, publicLimiter } = limiters;
+    const app = express();
+    app.set('trust proxy', 1);
+    app.use(trustedClientIp);
+    app.use(generalLimiter);
+    app.get('/products', publicLimiter, (_req, res) => { res.json({ ok: true }); });
+    const get = (ip: string, secret: string | null) => { const r = request(app).get('/products').set('x-dorella-client-ip', ip); return secret ? r.set('x-dorella-proxy-secret', secret) : r; };
+    for (let i = 0; i < 30; i++) expect((await get('203.0.113.50', SECRET)).status).toBe(200);
+    expect((await get('203.0.113.50', SECRET)).status).toBe(429);          // el mismo visitante agotó SU cupo
+    expect((await get('203.0.113.51', SECRET)).status).toBe(200);          // otro visitante no se ve afectado
+    // Sin secreto válido no hay forma de elegir contador: quien lo intente cae en el del socket (ya compartido).
+    expect((await get('203.0.113.52', 'secreto-falso')).status).toBe(200);
+    for (let i = 0; i < 29; i++) await get(`203.0.113.${60 + i}`, 'secreto-falso');
+    expect((await get('203.0.113.99', null)).status).toBe(429);
+  });
+
   it('un atacante no puede elegir su IP para saltarse el límite: sin secreto válido sigue en el contador compartido', async () => {
     config.env.WEB_PROXY_SECRET = SECRET;
     const app = buildApp();

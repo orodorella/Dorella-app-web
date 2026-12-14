@@ -35,6 +35,17 @@ describe('cada ruta del web que llama a la API reenvía la IP real del cliente',
   });
 });
 
+describe('las páginas del servidor que llaman a la API envían la IP del visitante (y solo con el mecanismo autenticado)', () => {
+  const PAGES = ['app/(marketing)/page.tsx', 'app/(marketing)/catalogo/page.tsx', 'app/(marketing)/producto/[id]/page.tsx', 'app/c/[slug]/page.tsx', 'app/c/[slug]/p/[productId]/page.tsx'];
+  it.each(PAGES)('%s', (rel) => {
+    expect(read(rel)).toContain('serverProxyHeaders');
+  });
+  it('el encabezado se construye solo con cf-connecting-ip, nunca con x-forwarded-for', () => {
+    expect(read('lib/proxy-headers.ts')).toContain("'cf-connecting-ip'");
+    expect(read('lib/proxy-headers.ts')).not.toMatch(/headers\.get\('x-forwarded-for'\)/);
+  });
+});
+
 describe('analítica fuera de las páginas con token', () => {
   it('el middleware publica la ruta y el layout decide con ella', () => {
     expect(read('middleware.ts')).toContain("requestHeaders.set('x-pathname', pathname)");
