@@ -4,7 +4,7 @@ import type { PublicCatalog, PublicProduct } from '../src/lib/catalogos';
 import { PLANTILLAS } from '../src/lib/catalogos';
 import { categoriesOf, filterProducts, relatedProducts, shade, socialLinks, tiendaMessage, tiendaWhatsapp, themeOf } from '../src/components/catalogos/tienda/tienda-utils';
 import CatalogoPublico from '../src/app/c/[slug]/CatalogoPublicoClient';
-import TiendaProducto from '../src/components/catalogos/tienda/TiendaProducto';
+import TiendaApp from '../src/components/catalogos/tienda/TiendaApp';
 import DesignPicker from '../src/components/catalogos/DesignPicker';
 
 const push = vi.fn();
@@ -183,7 +183,7 @@ describe('navegación y búsqueda', () => {
 describe('ficha de producto en la tienda', () => {
   const full = catalogo();
   it('mantiene la cabecera y el pie de la tienda, muestra precio, descripción, WhatsApp y relacionados', () => {
-    render(<TiendaProducto catalogo={full} slug="joyas-ana" producto={full.productos[0]} />);
+    render(<TiendaApp catalogo={full} slug="joyas-ana" initialProductId="a1" />);
     expect(screen.getByTestId('tienda-header')).toBeTruthy();
     expect(screen.getByTestId('tienda-footer')).toBeTruthy();
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Anillo Luna');
@@ -197,16 +197,112 @@ describe('ficha de producto en la tienda', () => {
   });
   it('la galería cambia la foto principal', () => {
     const p = P('g', 'Con fotos', 'Anillos', 1000, { imagen: 'https://abcd.supabase.co/a.webp', imagenes: ['https://abcd.supabase.co/a.webp', 'https://abcd.supabase.co/b.webp'] });
-    render(<TiendaProducto catalogo={catalogo({}, [p])} slug="joyas-ana" producto={p} />);
+    render(<TiendaApp catalogo={catalogo({}, [p])} slug="joyas-ana" initialProductId="g" />);
     const galeria = screen.getByTestId('tienda-galeria');
     fireEvent.click(within(galeria).getByLabelText('Ver foto 2'));
     expect(within(galeria).getByLabelText('Ver foto 2').getAttribute('aria-current')).toBe('true');
   });
-  it('buscar desde una ficha lleva a la portada con la búsqueda', () => {
-    render(<TiendaProducto catalogo={full} slug="joyas-ana" producto={full.productos[0]} />);
+  it('buscar desde una ficha vuelve a la portada con la búsqueda, sin pedir nada al servidor', async () => {
+    render(<TiendaApp catalogo={full} slug="joyas-ana" initialProductId="a1" />);
     const box = within(screen.getByTestId('tienda-header')).getAllByLabelText('Buscar productos')[0];
     fireEvent.change(box, { target: { value: 'perla' } });
     fireEvent.submit(box.closest('form')!);
-    expect(push).toHaveBeenCalledWith('/c/joyas-ana?q=perla');
+    await waitFor(() => expect(screen.getAllByTestId('tienda-card')).toHaveLength(1));
+    expect(window.location.pathname + window.location.search).toBe('/c/joyas-ana?q=perla');
+    expect(push).not.toHaveBeenCalled();
+  });
+});
+
+describe('navegación instantánea dentro de la tienda', () => {
+  const abrir = () => { fireEvent.click(within(screen.getAllByTestId('tienda-card')[0]).getByRole('link')); };
+  const api = (handler: (url: string) => { status?: number; body: unknown }) => vi.fn(async (u: string) => { const r = handler(String(u)); return { status: r.status ?? 200, json: async () => r.body }; });
+
+  it('abrir una ficha y volver NO consulta el servidor de la web: cambia la vista y la dirección al instante', async () => {
+    const f = api(() => ({ body: { success: true, data: { ids: [] } } }));
+    vi.stubGlobal('fetch', f);
+    render(<CatalogoPublico catalogo={catalogo()} slug="joyas-ana" />);
+    abrir();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Anillo Luna');
+    expect(window.location.pathname).toBe('/c/joyas-ana/p/a1');
+    expect(screen.getByTestId('tienda-header')).toBeTruthy(); // la cabecera no se reconstruye
+    // Solo se valida la ficha en la API (en segundo plano); nunca una petición RSC ni de la web
+    await waitFor(() => expect(f).toHaveBeenCalled());
+    for (const c of f.mock.calls) expect(String(c[0])).toMatch(/\/api\/catalogos\/p\/joyas-ana(\/productos\/a1)?$/);
+    act(() => { window.history.back(); window.dispatchEvent(new PopStateEvent('popstate')); });
+    await waitFor(() => expect(screen.getByTestId('tienda-hero')).toBeTruthy());
+  });
+  it('un clic con Ctrl/Cmd conserva el comportamiento normal del enlace (nueva pestaña)', () => {
+    render(<CatalogoPublico catalogo={catalogo()} slug="joyas-ana" />);
+    const link = within(screen.getAllByTestId('tienda-card')[0]).getByRole('link');
+    expect(link.getAttribute('href')).toBe('/c/joyas-ana/p/a1');
+    fireEvent.click(link, { ctrlKey: true });
+    expect(screen.queryByTestId('tienda-whatsapp')).toBeNull();
+  });
+  it('si la API confirma que el producto se retiró mientras se navegaba, la ficha avisa y no muestra datos viejos', async () => {
+    vi.stubGlobal('fetch', api((u) => (u.includes('/productos/') ? { status: 404, body: { success: false } } : { body: { success: true, data: { ...catalogo(), productos: PRODUCTOS.filter((p) => p.id !== 'a1') } } })));
+    render(<CatalogoPublico catalogo={catalogo()} slug="joyas-ana" />);
+    abrir();
+    await waitFor(() => expect(screen.getByTestId('tienda-producto-no-disponible')).toBeTruthy());
+    expect(screen.queryByTestId('tienda-whatsapp')).toBeNull();
+  });
+  it('si el precio cambió, la ficha se actualiza con el que confirma la API', async () => {
+    vi.stubGlobal('fetch', api(() => ({ body: { success: true, data: { producto: { ...PRODUCTOS[0], precio: 99000 }, catalogo: { configuracion: catalogo().configuracion } } } })));
+    render(<CatalogoPublico catalogo={catalogo()} slug="joyas-ana" />);
+    abrir();
+    expect(screen.getAllByText('$120.000').length).toBeGreaterThan(0);
+    await waitFor(() => expect(screen.getAllByText('$99.000').length).toBeGreaterThan(0));
+    expect(screen.queryAllByText('$120.000').filter((e) => e.closest('[data-testid=tienda-galeria]') == null && e.tagName === 'P' && e.closest('main')?.querySelector('h1')?.textContent === 'Anillo Luna' && !e.closest('[data-testid=tienda-relacionados]')).length).toBe(0);
+  });
+  it('si el catálogo se desactivó, al validar la ficha se muestra «ya no está disponible»', async () => {
+    vi.stubGlobal('fetch', api(() => ({ status: 404, body: { success: false } })));
+    render(<CatalogoPublico catalogo={catalogo()} slug="joyas-ana" />);
+    abrir();
+    await waitFor(() => expect(screen.getByTestId('tienda-no-disponible')).toBeTruthy());
+    expect(screen.queryByTestId('tienda-card')).toBeNull();
+  });
+  it('si falla la red al validar la ficha, se conserva lo que ya estaba en pantalla (sin error ni pantalla en blanco)', async () => {
+    const f = vi.fn(async () => { throw new TypeError('network'); });
+    vi.stubGlobal('fetch', f);
+    render(<CatalogoPublico catalogo={catalogo()} slug="joyas-ana" />);
+    abrir();
+    await waitFor(() => expect(f).toHaveBeenCalled());
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Anillo Luna');
+    expect(screen.queryByTestId('tienda-no-disponible')).toBeNull();
+    expect(screen.queryByTestId('tienda-producto-no-disponible')).toBeNull();
+  });
+  it('al volver a la portada pasado un minuto se revalida el catálogo: un catálogo desactivado deja de mostrarse', async () => {
+    const f = api((u) => (u.includes('/productos/') ? { body: { success: true, data: { producto: PRODUCTOS[0], catalogo: { configuracion: catalogo().configuracion } } } } : { status: 404, body: { success: false } }));
+    vi.stubGlobal('fetch', f);
+    render(<CatalogoPublico catalogo={catalogo()} slug="joyas-ana" />);
+    abrir();
+    await waitFor(() => expect(f).toHaveBeenCalled());
+    const now = Date.now();
+    const spy = vi.spyOn(Date, 'now').mockReturnValue(now + 61_000);
+    act(() => { window.history.back(); window.dispatchEvent(new PopStateEvent('popstate')); });
+    await waitFor(() => expect(screen.getByTestId('tienda-no-disponible')).toBeTruthy());
+    spy.mockRestore();
+  });
+  it('antes de un minuto la portada no vuelve a consultar la API (sin consultas innecesarias)', async () => {
+    const f = api(() => ({ body: { success: true, data: { producto: PRODUCTOS[0], catalogo: { configuracion: catalogo().configuracion } } } }));
+    vi.stubGlobal('fetch', f);
+    render(<CatalogoPublico catalogo={catalogo()} slug="joyas-ana" />);
+    abrir();
+    await waitFor(() => expect(f).toHaveBeenCalledTimes(1));
+    act(() => { window.history.back(); window.dispatchEvent(new PopStateEvent('popstate')); });
+    await waitFor(() => expect(screen.getByTestId('tienda-hero')).toBeTruthy());
+    expect(f).toHaveBeenCalledTimes(1);
+  });
+  it('catálogos grandes: monta una primera tanda y el resto bajo demanda (la búsqueda sigue viendo todos)', () => {
+    const muchos = Array.from({ length: 80 }, (_, i) => P(`m${i}`, `Producto ${i}`, i % 2 ? 'Anillos' : 'Aretes'));
+    render(<CatalogoPublico catalogo={catalogo({}, muchos)} slug="joyas-ana" />);
+    expect(screen.getAllByTestId('tienda-card')).toHaveLength(24);
+    expect(screen.getByTestId('tienda-mas').textContent).toContain('de 80');
+    fireEvent.click(screen.getByText('Ver más productos'));
+    expect(screen.getAllByTestId('tienda-card')).toHaveLength(48);
+  });
+  it('los enlaces de las tarjetas no hacen prefetch (cada uno era una petición completa al servidor)', () => {
+    render(<CatalogoPublico catalogo={catalogo()} slug="joyas-ana" />);
+    // sin prefetch, next/link no emite peticiones _rsc al aparecer en pantalla; se comprueba que no se hizo ninguna petición
+    expect((globalThis.fetch as unknown as { mock: { calls: unknown[][] } }).mock.calls.filter((c) => String(c[0]).includes('_rsc'))).toHaveLength(0);
   });
 });

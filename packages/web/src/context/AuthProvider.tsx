@@ -5,7 +5,7 @@ import { type MappedUser } from '@/lib/api-client';
 import { TIERS } from '@/lib/tiers';
 import { authApi, onSessionInvalid, tryRefresh } from '@/hooks/useApi';
 import { usePathname, useRouter } from 'next/navigation';
-import { isPublicSeoPath } from '@/lib/public-routes';
+import { isPublicSeoPath, isPublicStorefront } from '@/lib/public-routes';
 
 interface AuthState {
   user: MappedUser | null;
@@ -71,10 +71,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }), [router]);
 
   useEffect(() => {
+    // La tienda pública de un mayorista (/c/…) no usa la sesión: restaurarla solo añadía dos peticiones fallidas (401 de /me y de
+    // /refresh) por cada visitante anónimo, con errores en consola. Cualquier otra ruta conserva el comportamiento de siempre.
+    if (isPublicStorefront(pathname)) { setRestoring(false); return; }
     authApi.me()
       .then((user) => { if (user) dispatch({ type: 'LOGIN', payload: user }); })
       .catch(() => {})
       .finally(() => setRestoring(false));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Silent refresh: the accessToken cookie (used by middleware to gate protected
