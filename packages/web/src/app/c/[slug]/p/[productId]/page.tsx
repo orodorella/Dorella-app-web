@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { cache } from 'react';
-import { serverFetch } from '@/lib/api-client';
+import { serverFetchChecked, serverProxyHeaders } from '@/lib/server-api';
 import type { PublicCatalog } from '@/lib/catalogos';
 import ProductoPublico from './ProductoPublicoClient';
 import TiendaApp from '@/components/catalogos/tienda/TiendaApp';
@@ -12,7 +12,7 @@ export const dynamic = 'force-dynamic';
 // Una sola consulta al API por visita: la ficha sale del mismo catálogo (misma lista blanca, misma visibilidad y mismos precios
 // que la lista). Antes eran dos consultas encadenadas (producto y luego catálogo) y cada una repetía el trabajo de la base.
 const load = cache(async function load(slug: string, productId: string) {
-  const res = await serverFetch<PublicCatalog>(`/api/catalogos/p/${encodeURIComponent(slug)}`, { cache: 'no-store' });
+  const res = await serverFetchChecked<PublicCatalog>(`/api/catalogos/p/${encodeURIComponent(slug)}`, { cache: 'no-store', headers: await serverProxyHeaders() });
   if (!res.success) return null;
   const producto = res.data.productos.find((p) => p.id === productId);
   return producto ? { catalogo: res.data, producto } : null;

@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { serverFetch } from '@/lib/api-client';
+import { serverProxyHeaders } from '@/lib/server-api';
 import { getAccessToken } from '@/lib/server-auth';
 import ProductClient from '@/components/catalogo/ProductClient';
 import { mockProducts } from '@/mocks/products';
@@ -34,7 +35,7 @@ type Lookup = { kind: 'ok'; product: Product } | { kind: 'missing' } | { kind: '
  */
 async function lookupProduct(id: string, accessToken?: string): Promise<Lookup> {
   try {
-    const res = await serverFetch<Product>(`/api/products/${id}`, accessToken ? { accessToken } : undefined);
+    const res = await serverFetch<Product>(`/api/products/${id}`, { accessToken, headers: await serverProxyHeaders() });
     if (res.success) return { kind: 'ok', product: res.data };
     if (res.error?.code === 'NOT_FOUND') return { kind: 'missing' };
     if (accessToken) return lookupProduct(id);
@@ -88,7 +89,7 @@ export default async function ProductoPage({ params }: Props) {
 
   let relacionados: typeof product[] = [];
   try {
-    const relRes = await serverFetch<Product[]>(`/api/products?categoria=${product.categoriaSlug}&pageSize=5`, { accessToken });
+    const relRes = await serverFetch<Product[]>(`/api/products?categoria=${product.categoriaSlug}&pageSize=5`, { accessToken, headers: await serverProxyHeaders() });
     if (relRes.success) {
       relacionados = relRes.data
         .filter((r) => r.id !== product.id)

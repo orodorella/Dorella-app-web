@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { serverFetch } from '@/lib/api-client';
 import { getAccessToken } from '@/lib/server-auth';
+import { serverFetchChecked, serverProxyHeaders } from '@/lib/server-api';
 import CatalogoClient from '@/components/catalogo/CatalogoClient';
 import { isCatalogoSort, type CatalogoSort } from '@/lib/catalogo-sort';
 import { mockCategories } from '@/mocks/categories';
@@ -22,7 +23,7 @@ export async function generateMetadata({ searchParams }: { searchParams?: Promis
   let unknownCategory = false;
   if (cat) {
     try {
-      const res = await serverFetch<Category[]>('/api/categories');
+      const res = await serverFetch<Category[]>('/api/categories', { headers: await serverProxyHeaders() });
       if (res.success) { nombre = res.data.find((c) => c.slug === cat)?.nombre ?? ''; unknownCategory = !nombre; }
     } catch { /* sin nombre: título genérico (un fallo del API no des-indexa) */ }
   }
@@ -101,18 +102,19 @@ export default async function CatalogoPage({ searchParams }: CatalogoPageProps) 
   if (soloDisponibles) productParams.set('soloDisponibles', 'true');
   if (initialSort !== 'destacados') productParams.set('sort', initialSort);
 
-  try {
-    const accessToken = await getAccessToken();
-    const [pRes, cRes] = await Promise.all([
-      serverFetch<Product[]>(`/api/products?${productParams.toString()}`, { accessToken }),
-      serverFetch<Category[]>('/api/categories'),
-    ]);
-    if (pRes.success) {
-      products = pRes.data;
-      meta = pRes.meta ?? { page, pageSize: 16, total: pRes.data.length };
-    }
-    if (cRes.success) categories = cRes.data;
-  } catch { /* API not available */ }
+  // Un fallo de la API (429, 5xx, red caída) NO es «catálogo vacío»: serverFetchChecked lo lanza y la página responde con error
+  // (el rastreador reintenta y no indexa una página sin productos). Un catálogo realmente vacío llega como éxito con [].
+  const accessToken = await getAccessToken().catch(() => undefined);
+  const proxy = await serverProxyHeaders();
+  const [pRes, cRes] = await Promise.all([
+    serverFetchChecked<Product[]>(`/api/products?${productParams.toString()}`, { accessToken, headers: proxy }),
+    serverFetch<Category[]>('/api/categories', { headers: proxy }).catch(() => null), // sin categorías: se conserva el respaldo de siempre
+  ]);
+  if (pRes.success) {
+    products = pRes.data;
+    meta = pRes.meta ?? { page, pageSize: 16, total: pRes.data.length };
+  }
+  if (cRes?.success) categories = cRes.data;
 
   if (categories.length === 0) {
     categories = mockCategories;

@@ -4,7 +4,7 @@
  * configurado (el mismo valor en la API), se envía la IP real del visitante junto con el secreto; la API solo la
  * usa si el secreto coincide. Sin el secreto no se envía nada y todo funciona como antes.
  */
-export function proxyHeaders(request: Request): Record<string, string> {
+export function proxyHeaders(request: { headers: { get(name: string): string | null } }): Record<string, string> {
   const secret = process.env.WEB_PROXY_SECRET;
   if (!secret) return {};
   // Solo el encabezado de Cloudflare, que el cliente no puede fijar. «x-forwarded-for» lo elige quien llama y

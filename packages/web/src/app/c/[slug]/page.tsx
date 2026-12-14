@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { cache } from 'react';
-import { serverFetch } from '@/lib/api-client';
+import { serverFetchChecked, serverProxyHeaders } from '@/lib/server-api';
 import type { PublicCatalog } from '@/lib/catalogos';
 import CatalogoPublico from './CatalogoPublicoClient';
 
@@ -11,7 +11,8 @@ interface Props { params: Promise<{ slug: string }> }
 export const dynamic = 'force-dynamic';
 
 const load = cache(async function load(slug: string) {
-  const res = await serverFetch<PublicCatalog>(`/api/catalogos/p/${encodeURIComponent(slug)}`, { cache: 'no-store' });
+  // Un fallo de la API (429, 5xx, red) lanza y responde con error; solo la respuesta 404 de la API significa «no existe».
+  const res = await serverFetchChecked<PublicCatalog>(`/api/catalogos/p/${encodeURIComponent(slug)}`, { cache: 'no-store', headers: await serverProxyHeaders() });
   return res.success ? res.data : null;
 });
 

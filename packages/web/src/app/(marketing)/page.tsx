@@ -1,5 +1,6 @@
 import Image from 'next/image';
 import { serverFetch, formatCOP } from '@/lib/api-client';
+import { serverProxyHeaders } from '@/lib/server-api';
 import { getAccessToken } from '@/lib/server-auth';
 import HomeHero from '@/components/marketing/HomeHero';
 import Link from 'next/link';
@@ -49,9 +50,10 @@ export default async function Home() {
   let categories: Category[] = [];
   try {
     const accessToken = await getAccessToken();
+    const proxy = await serverProxyHeaders();
     const [fRes, cRes] = await Promise.all([
-      serverFetch<Product[]>('/api/products/featured', { accessToken }),
-      serverFetch<Category[]>('/api/categories'),
+      serverFetch<Product[]>('/api/products/featured', { accessToken, headers: proxy }),
+      serverFetch<Category[]>('/api/categories', { headers: proxy }),
     ]);
     if (fRes.success) featured = fRes.data;
     if (cRes.success) categories = cRes.data;
