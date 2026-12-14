@@ -39,6 +39,7 @@ export default function TiendaImg({ src, alt, widths, sizes, eager, quality = 75
   return (
     /* eslint-disable-next-line @next/next/no-img-element */
     <img
+      key={src} // si cambia la foto se reinicia el retorno al original (un fallo anterior no debe afectar a la nueva)
       ref={ref}
       src={resize ? resizedUrl(src, mid, quality) : src}
       srcSet={resize ? widths.map((w) => `${resizedUrl(src, w, quality)} ${w}w`).join(', ') : undefined}

@@ -260,6 +260,38 @@ describe('navegación instantánea dentro de la tienda', () => {
     await waitFor(() => expect(screen.getByTestId('tienda-no-disponible')).toBeTruthy());
     expect(screen.queryByTestId('tienda-card')).toBeNull();
   });
+  it('si falla la red al validar la ficha, se conserva lo que ya estaba en pantalla (sin error ni pantalla en blanco)', async () => {
+    const f = vi.fn(async () => { throw new TypeError('network'); });
+    vi.stubGlobal('fetch', f);
+    render(<CatalogoPublico catalogo={catalogo()} slug="joyas-ana" />);
+    abrir();
+    await waitFor(() => expect(f).toHaveBeenCalled());
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Anillo Luna');
+    expect(screen.queryByTestId('tienda-no-disponible')).toBeNull();
+    expect(screen.queryByTestId('tienda-producto-no-disponible')).toBeNull();
+  });
+  it('al volver a la portada pasado un minuto se revalida el catálogo: un catálogo desactivado deja de mostrarse', async () => {
+    const f = api((u) => (u.includes('/productos/') ? { body: { success: true, data: { producto: PRODUCTOS[0], catalogo: { configuracion: catalogo().configuracion } } } } : { status: 404, body: { success: false } }));
+    vi.stubGlobal('fetch', f);
+    render(<CatalogoPublico catalogo={catalogo()} slug="joyas-ana" />);
+    abrir();
+    await waitFor(() => expect(f).toHaveBeenCalled());
+    const now = Date.now();
+    const spy = vi.spyOn(Date, 'now').mockReturnValue(now + 61_000);
+    act(() => { window.history.back(); window.dispatchEvent(new PopStateEvent('popstate')); });
+    await waitFor(() => expect(screen.getByTestId('tienda-no-disponible')).toBeTruthy());
+    spy.mockRestore();
+  });
+  it('antes de un minuto la portada no vuelve a consultar la API (sin consultas innecesarias)', async () => {
+    const f = api(() => ({ body: { success: true, data: { producto: PRODUCTOS[0], catalogo: { configuracion: catalogo().configuracion } } } }));
+    vi.stubGlobal('fetch', f);
+    render(<CatalogoPublico catalogo={catalogo()} slug="joyas-ana" />);
+    abrir();
+    await waitFor(() => expect(f).toHaveBeenCalledTimes(1));
+    act(() => { window.history.back(); window.dispatchEvent(new PopStateEvent('popstate')); });
+    await waitFor(() => expect(screen.getByTestId('tienda-hero')).toBeTruthy());
+    expect(f).toHaveBeenCalledTimes(1);
+  });
   it('catálogos grandes: monta una primera tanda y el resto bajo demanda (la búsqueda sigue viendo todos)', () => {
     const muchos = Array.from({ length: 80 }, (_, i) => P(`m${i}`, `Producto ${i}`, i % 2 ? 'Anillos' : 'Aretes'));
     render(<CatalogoPublico catalogo={catalogo({}, muchos)} slug="joyas-ana" />);
