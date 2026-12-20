@@ -8,6 +8,7 @@ import { m, AnimatePresence } from 'framer-motion';
 import { useAuth } from '@/context/AuthProvider';
 import { useCart } from '@/context/CartProvider';
 import { formatCOP } from '@/lib/api-client';
+import CartAvailabilityNotice from '@/components/cart/CartAvailabilityNotice';
 
 export default function CarritoPage() {
   const { user, tierInfo, tier } = useAuth();
@@ -18,6 +19,7 @@ export default function CarritoPage() {
     return (
       <div className="flex-1 flex flex-col items-center justify-center py-24 px-4 bg-white">
         <m.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} className="text-center">
+          <CartAvailabilityNotice />
           <div className="w-20 h-20 bg-stone-100 rounded-lg flex items-center justify-center mx-auto mb-8">
             <ShoppingBag size={32} className="text-stone-300" />
           </div>
@@ -45,6 +47,8 @@ export default function CarritoPage() {
           </m.div>
           <Link href="/catalogo" className="text-sm text-wine/50 hover:text-wine transition-colors cursor-pointer font-light">+ Seguir comprando</Link>
         </div>
+
+        <CartAvailabilityNotice />
 
         <div className="grid lg:grid-cols-[1fr_380px] gap-6">
           <div className="bg-white border border-stone-200 rounded-lg shadow-sm overflow-hidden">

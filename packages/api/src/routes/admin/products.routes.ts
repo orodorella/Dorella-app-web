@@ -127,6 +127,20 @@ router.patch('/:id/stock', async (req, res, next) => {
   }
 });
 
+// Agotar: deja 0 disponibles (stock = reservado por pedidos abiertos) y devuelve qué pedidos las retienen.
+router.post('/:id/agotar', async (req, res, next) => {
+  try {
+    const result = await inventoryService.markSoldOut(String(req.params.id), req.user!.id);
+    if (!result) {
+      error(res, 404, 'NOT_FOUND', 'Producto no encontrado');
+      return;
+    }
+    success(res, result);
+  } catch (err) {
+    next(err);
+  }
+});
+
 // Publicar/ocultar en la tienda es solo del administrador (bodega gestiona productos e inventario, no la publicación).
 router.patch('/:id/visibility', requirePermission('finance:read'), async (req, res, next) => {
   try {

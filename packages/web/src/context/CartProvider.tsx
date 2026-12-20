@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext, useEffect, useReducer, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useReducer, useRef, useState, type ReactNode } from 'react';
 import { useAuth } from './AuthProvider';
 import { TIERS } from '@/lib/tiers';
 
@@ -32,7 +32,35 @@ type CartAction =
   | { type: 'UPDATE_CANTIDAD'; payload: { productId: string; cantidad: number } }
   | { type: 'REMOVE_FROM_CART'; payload: string }
   | { type: 'CLEAR_CART' }
-  | { type: 'HYDRATE'; payload: CartItem[] };
+  | { type: 'HYDRATE'; payload: CartItem[] }
+  | { type: 'SYNC_AVAILABILITY'; payload: Array<{ id: string; activo: boolean; disponible: number }> };
+
+/** Qué cambió al revalidar el carrito contra el servidor (para avisarle al cliente). */
+export interface CartAvailabilityChange {
+  nombre: string;
+  tipo: 'retirado' | 'agotado' | 'ajustado';
+  disponible: number;
+}
+
+/**
+ * El carrito vive en el navegador con el stock que había al agregar. Aquí se cruza con la disponibilidad
+ * real: lo oculto o agotado sale del carrito y las cantidades se recortan a lo que queda.
+ */
+export function applyAvailability(items: CartItem[], availability: Array<{ id: string; activo: boolean; disponible: number }>) {
+  const byId = new Map(availability.map((a) => [a.id, a]));
+  const changes: CartAvailabilityChange[] = [];
+  const next: CartItem[] = [];
+  for (const item of items) {
+    const a = byId.get(item.product.id);
+    if (!a) { next.push(item); continue; }
+    if (!a.activo) { changes.push({ nombre: item.product.nombre, tipo: 'retirado', disponible: 0 }); continue; }
+    if (a.disponible <= 0) { changes.push({ nombre: item.product.nombre, tipo: 'agotado', disponible: 0 }); continue; }
+    const cantidad = Math.min(item.cantidad, a.disponible);
+    if (cantidad < item.cantidad) changes.push({ nombre: item.product.nombre, tipo: 'ajustado', disponible: a.disponible });
+    next.push({ product: { ...item.product, stock: a.disponible }, cantidad });
+  }
+  return { items: next, changes };
+}
 
 function cartReducer(state: CartState, action: CartAction): CartState {
   switch (action.type) {
@@ -66,6 +94,8 @@ function cartReducer(state: CartState, action: CartAction): CartState {
       return { items: state.items.filter((i) => i.product.id !== action.payload) };
     case 'CLEAR_CART':
       return { items: [] };
+    case 'SYNC_AVAILABILITY':
+      return { items: applyAvailability(state.items, action.payload).items };
     default:
       return state;
   }
@@ -83,6 +113,11 @@ interface CartContextValue {
   ahorro: number;
   totalItems: number;
   hydrated: boolean;
+  /** Productos que se quitaron o ajustaron en la última revalidación (vacío si nada cambió). */
+  availabilityChanges: CartAvailabilityChange[];
+  dismissAvailabilityChanges: () => void;
+  /** Vuelve a consultar la disponibilidad real; devuelve false si algo cambió. */
+  revalidateCart: () => Promise<boolean>;
   nextTier: { key: string; label: string; descuento: number; minimo: number; faltan: number } | null;
 }
 
@@ -92,6 +127,31 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(cartReducer, { items: [] });
   const [hydrated, setHydrated] = useState(false);
   const { tier } = useAuth();
+  const [availabilityChanges, setAvailabilityChanges] = useState<CartAvailabilityChange[]>([]);
+  const itemsRef = useRef(state.items);
+  itemsRef.current = state.items;
+
+  const revalidateCart = useCallback(async () => {
+    const items = itemsRef.current;
+    if (items.length === 0) return true;
+    try {
+      const res = await fetch('/api/products/disponibilidad', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ ids: items.map((i) => i.product.id) }),
+      });
+      if (!res.ok) return true; // sin respuesta no se toca el carrito; el servidor igual valida al crear el pedido
+      const body = await res.json();
+      if (!body?.success || !Array.isArray(body.data)) return true;
+      const { changes } = applyAvailability(itemsRef.current, body.data);
+      dispatch({ type: 'SYNC_AVAILABILITY', payload: body.data });
+      if (changes.length > 0) setAvailabilityChanges(changes);
+      return changes.length === 0;
+    } catch {
+      return true;
+    }
+  }, []);
 
   useEffect(() => {
     try {
@@ -102,6 +162,15 @@ export function CartProvider({ children }: { children: ReactNode }) {
     }
     setHydrated(true);
   }, []);
+
+  // Al abrir la página y al volver a la pestaña: lo agotado u oculto desde la administración sale del carrito.
+  useEffect(() => {
+    if (!hydrated) return;
+    void revalidateCart();
+    const onVisible = () => { if (document.visibilityState === 'visible') void revalidateCart(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [hydrated, revalidateCart]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -152,6 +221,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
       ahorro,
       totalItems,
       hydrated,
+      availabilityChanges,
+      dismissAvailabilityChanges: () => setAvailabilityChanges([]),
+      revalidateCart,
       nextTier,
     }}>
       {children}

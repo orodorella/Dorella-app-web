@@ -148,3 +148,15 @@ describe('validateMinimum', () => {
     expect(result.tierSiguiente).toBeNull();
   });
 });
+
+describe('formatProductForTier — stock vendible', () => {
+  it('descuenta lo reservado por pedidos abiertos', () => {
+    const product = { ...makeDbProduct(100_000), stock: 3, stockReservado: 2 };
+    expect(formatProductForTier(product, null).stock).toBe(1);
+  });
+
+  it('todo reservado se publica como 0 (agotado), nunca negativo', () => {
+    const product = { ...makeDbProduct(100_000), stock: 3, stockReservado: 3 };
+    expect(formatProductForTier(product, 'detal').stock).toBe(0);
+  });
+});

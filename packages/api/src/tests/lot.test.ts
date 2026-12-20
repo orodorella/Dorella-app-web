@@ -9,7 +9,7 @@ const D = (v: string | number) => new Prisma.Decimal(v);
 const db = vi.hoisted(() => {
   const mock: Record<string, any> = {
     order: { findMany: vi.fn(), count: vi.fn() },
-    orderItem: { update: vi.fn(), findUnique: vi.fn(), count: vi.fn() },
+    orderItem: { update: vi.fn(), findUnique: vi.fn(), count: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
     lotConsumption: { count: vi.fn(), create: vi.fn(), findMany: vi.fn(), updateMany: vi.fn(), aggregate: vi.fn() },
     inventoryLot: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn(), aggregate: vi.fn() },
     inventoryMovement: { create: vi.fn() },
@@ -454,6 +454,29 @@ describe('ajuste manual de stock (fuente de verdad física)', () => {
     await expect(adjustStock(P, 3, 'a')).rejects.toMatchObject({ code: 'STOCK_BELOW_RESERVED' });
     expect(db.product.update).not.toHaveBeenCalled();
     expect(db.inventoryMovement.create).not.toHaveBeenCalled();
+  });
+
+  it('el rechazo por reservas nombra los pedidos que las retienen', async () => {
+    db.$queryRaw.mockResolvedValue([{ id: P, stock: 10, reservado: 4 }]);
+    db.orderItem.findMany.mockResolvedValueOnce([
+      { cantidad: 3, order: { orderNumber: 'DOR-111', inventoryReservation: { expiresAt: new Date() } } },
+      { cantidad: 1, order: { orderNumber: 'DOR-222', inventoryReservation: { expiresAt: new Date() } } },
+    ]);
+    const { adjustStock } = await inventory();
+    const err = await adjustStock(P, 0, 'a').catch((e: Error) => e);
+    expect(err).toMatchObject({ code: 'STOCK_BELOW_RESERVED' });
+    expect((err as Error).message).toContain('DOR-111 (3)');
+    expect((err as Error).message).toContain('DOR-222 (1)');
+  });
+
+  it('agotar deja el stock igual a lo reservado, resuelto bajo el bloqueo', async () => {
+    db.$queryRaw.mockResolvedValue([{ id: P, stock: 10, reservado: 4 }]);
+    db.product.update.mockResolvedValue({ id: P, stock: 4, stockReservado: 4 });
+    const { markSoldOut } = await inventory();
+    const result = await markSoldOut(P, 'admin-1');
+    expect(db.product.update.mock.calls[0][0].data).toEqual({ stock: 4 });
+    expect(db.inventoryMovement.create.mock.calls[0][0].data).toMatchObject({ tipo: 'ajuste', cantidad: -6 });
+    expect(result).toMatchObject({ stock: 4, disponible: 0 });
   });
 
   it('sin cambio de valor no genera movimiento y un producto inexistente devuelve null', async () => {

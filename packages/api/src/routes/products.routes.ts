@@ -1,4 +1,5 @@
 import { Router, type IRouter } from 'express';
+import { z } from 'zod';
 import { ProductQuerySchema } from '../validators/product.schema.js';
 import * as inventoryService from '../services/inventory.service.js';
 import { publicLimiter } from '../middleware/rateLimiter.js';
@@ -32,6 +33,22 @@ router.get('/featured', async (req, res, next) => {
     const tier = req.user?.tier ?? null;
     const products = await inventoryService.getFeaturedProducts(tier);
     success(res, products);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Revalidación del carrito: disponibilidad actual de los productos guardados en el navegador.
+// Solo devuelve unidades vendibles y si el producto sigue publicado; nunca precios ni stock físico/reservado.
+const AvailabilitySchema = z.object({ ids: z.array(z.string().uuid()).min(1).max(200) });
+router.post('/disponibilidad', publicLimiter, async (req, res, next) => {
+  try {
+    const parsed = AvailabilitySchema.safeParse(req.body);
+    if (!parsed.success) {
+      error(res, 400, 'VALIDATION_ERROR', 'Lista de productos inválida');
+      return;
+    }
+    success(res, await inventoryService.getAvailability(parsed.data.ids));
   } catch (err) {
     next(err);
   }

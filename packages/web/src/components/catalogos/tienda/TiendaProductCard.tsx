@@ -36,6 +36,7 @@ export default function TiendaProductCard({ producto, slug, theme, mostrarPrecio
               {second && hover && <TiendaImg src={second} alt="" widths={CARD_WIDTHS} sizes={CARD_SIZES} className="absolute inset-0 h-full w-full object-cover opacity-0 transition-opacity duration-700 group-hover:opacity-100" />}
             </>
           ) : <div className="flex h-full items-center justify-center text-sm text-stone-300">Sin imagen</div>}
+          {producto.agotado && <span data-testid="tienda-agotado" className="absolute left-3 top-3 rounded-sm bg-white/90 px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-stone-600">Agotado</span>}
         </div>
         <div className="mt-3.5 px-0.5">
           {producto.categoria && <p className="text-[10px] uppercase tracking-[0.22em] text-stone-400">{producto.categoria}</p>}

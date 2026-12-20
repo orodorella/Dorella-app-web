@@ -35,6 +35,10 @@ export function Price({ producto, mostrar, color, className = '' }: { producto: 
 }
 
 export function WhatsAppButton({ catalogo, producto, label, className, style, floating }: { catalogo: PublicCatalog; producto?: PublicProduct; label?: string; className?: string; style?: React.CSSProperties; floating?: boolean }) {
+  // Un producto agotado no se ofrece por WhatsApp: el cliente vería "Consultar" y pediría algo que no hay.
+  if (producto?.agotado && !floating) {
+    return <span data-testid="catalogo-agotado" className="no-print mt-3 inline-block text-[11px] font-semibold uppercase tracking-[0.2em] text-stone-400">Agotado</span>;
+  }
   const href = whatsappLink(catalogo.configuracion.whatsapp, productMessage(catalogo.configuracion.negocio, producto));
   if (!href) return null;
   return (

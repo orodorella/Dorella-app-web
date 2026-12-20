@@ -36,6 +36,7 @@ export default function MinimalTemplate({ catalogo, slug }: { catalogo: PublicCa
                   </div>
                 </Link>
                 {p.material && <p className="truncate text-[11px] text-stone-400">{p.material}</p>}
+                {p.agotado && <p data-testid="catalogo-agotado" className="text-[11px] font-semibold uppercase tracking-[0.2em] text-stone-400">Agotado</p>}
               </article>
             ))}
           </div>

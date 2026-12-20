@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import CartAvailabilityNotice from '@/components/cart/CartAvailabilityNotice';
 import { useRouter } from 'next/navigation';
 import { m } from 'framer-motion';
 import {
@@ -123,7 +124,7 @@ function buildWhatsappPaymentUrl(order: {
 
 export default function CheckoutPage() {
   const { user, tierInfo, setTier, updateProfile } = useAuth();
-  const { carrito, clearCart, subtotalPublico, subtotalTier, ahorro, totalItems, hydrated } = useCart();
+  const { carrito, clearCart, subtotalPublico, subtotalTier, ahorro, totalItems, hydrated, revalidateCart } = useCart();
   const { showToast } = useToast();
   const router = useRouter();
 
@@ -296,7 +297,11 @@ export default function CheckoutPage() {
         },
       });
 
-      if (!orderRes.success) throw new Error(orderRes.error?.message || 'Error creando orden');
+      if (!orderRes.success) {
+        // Algo se agotó u ocultó mientras el cliente llenaba el formulario: se actualiza el carrito y se avisa.
+        if (orderRes.error?.code === 'INSUFFICIENT_STOCK' || orderRes.error?.code === 'PRODUCT_NOT_FOUND') void revalidateCart();
+        throw new Error(orderRes.error?.message || 'Error creando orden');
+      }
       const result = orderRes.data;
 
       if (result.tierUpgrade?.upgraded && result.tierUpgrade.newTier) {
@@ -345,6 +350,8 @@ export default function CheckoutPage() {
         >
           <ArrowLeft size={16} /> Volver al carrito
         </button>
+
+        <CartAvailabilityNotice />
 
         <div className="mb-8 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
           <div>

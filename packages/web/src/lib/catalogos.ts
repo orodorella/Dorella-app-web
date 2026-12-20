@@ -38,6 +38,8 @@ export interface PublicProduct {
   material: string | null;
   categoria: string | null;
   precio: number | null;
+  /** Sin unidades para la venta: se muestra "Agotado" y no se ofrece comprar. */
+  agotado?: boolean;
 }
 
 export interface PublicCatalog {
