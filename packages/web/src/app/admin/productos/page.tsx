@@ -37,6 +37,8 @@ interface ProductRow {
   precioBase: number | null;
   stock: number;
   stockMinimo: number;
+  stockReservado?: number;
+  disponible?: number;
   stockStatus: StockStatus;
   isActive: boolean;
   imagenes: string[];
@@ -73,6 +75,20 @@ const PAGE_SIZE = 24;
 const CACHE_TTL_MS = 30_000;
 
 type StockFilter = 'all' | 'normal' | 'reabastecer' | 'sin_existencias';
+
+/** Reservas y disponible bajo el campo de stock, con el atajo "Agotar" (deja 0 disponibles para la venta). */
+function StockExtras({ product, onSoldOut }: { product: ProductRow; onSoldOut: (p: ProductRow) => void }) {
+  const reservado = product.stockReservado ?? 0;
+  const disponible = product.disponible ?? Math.max(0, product.stock - reservado);
+  return (
+    <div className="mt-1 flex flex-col items-center gap-1 text-[11px] text-stone-500">
+      {reservado > 0 ? <span title="Unidades apartadas por pedidos abiertos: no se pueden vender ni bajar del stock hasta que se paguen, cancelen o venzan">{reservado} reservadas · {disponible} disp.</span> : null}
+      {disponible > 0 ? (
+        <button type="button" onClick={() => onSoldOut(product)} className="cursor-pointer rounded border border-stone-200 px-2 py-0.5 text-[11px] font-medium text-wine hover:bg-wine/5">Agotar</button>
+      ) : null}
+    </div>
+  );
+}
 
 export default function AdminProductosPage() {
   const { showToast } = useToast();
@@ -305,7 +321,8 @@ export default function AdminProductosPage() {
     if (!confirmDeactivateId) return;
 
     try {
-      await request('DELETE', `/api/admin/products/${confirmDeactivateId}`);
+      const res = await request('DELETE', `/api/admin/products/${confirmDeactivateId}`);
+      if (!res.success) throw new Error(res.error?.message || 'No se pudo desactivar el producto');
       showToast('Producto desactivado');
       loadProducts();
     } catch (e) {
@@ -334,13 +351,31 @@ export default function AdminProductosPage() {
     }
   }
 
+  /** Deja 0 disponibles. Si hay unidades reservadas por pedidos abiertos, el stock queda en esa cantidad. */
+  async function handleSoldOut(product: ProductRow) {
+    if (!window.confirm(`¿Agotar ${product.nombre} (${product.sku})? El stock pasa de ${product.stock} a ${product.stockReservado ?? 0} y deja de venderse.`)) return;
+    try {
+      const res = await request('POST', `/api/admin/products/${product.id}/agotar`);
+      if (!res.success) throw new Error(res.error?.message || 'No se pudo agotar el producto');
+      const pedidos = (res.data.pedidos ?? []) as Array<{ orderNumber: string; cantidad: number }>;
+      showToast(pedidos.length
+        ? `${product.nombre}: 0 disponibles. Quedan ${res.data.stock} reservadas por ${pedidos.map((p) => p.orderNumber).join(', ')}`
+        : `${product.nombre}: agotado (stock 0)`);
+      loadProducts();
+    } catch (e) {
+      showToast((e as Error).message, 'error');
+    }
+  }
+
   async function handleVisibilityChange(product: ProductRow) {
     setChangingVisibilityId(product.id);
 
     try {
-      await request('PATCH', `/api/admin/products/${product.id}/visibility`, {
+      const res = await request('PATCH', `/api/admin/products/${product.id}/visibility`, {
         isActive: !product.isActive,
       });
+      // Antes se mostraba "Producto ocultado" aunque el servidor lo rechazara: el producto seguía a la venta.
+      if (!res.success) throw new Error(res.error?.message || 'No se pudo cambiar la visibilidad');
       showToast(product.isActive ? 'Producto ocultado' : 'Producto visible');
       loadProducts();
     } catch (e) {
@@ -581,6 +616,7 @@ export default function AdminProductosPage() {
                           className="mt-1 w-24 rounded border border-stone-200 py-1.5 text-center text-sm focus:border-stone-300 focus:outline-none"
                           style={{ fontVariantNumeric: 'tabular-nums' }}
                         />
+                        <StockExtras product={product} onSoldOut={handleSoldOut} />
                       </div>
                     </div>
 
@@ -683,6 +719,7 @@ export default function AdminProductosPage() {
                         className="w-16 rounded border border-stone-200 py-1 text-center text-sm focus:border-stone-300 focus:outline-none"
                         style={{ fontVariantNumeric: 'tabular-nums' }}
                       />
+                      <StockExtras product={product} onSoldOut={handleSoldOut} />
                     </td>
                     <td className="px-6 py-3.5 text-center">
                       {(() => {

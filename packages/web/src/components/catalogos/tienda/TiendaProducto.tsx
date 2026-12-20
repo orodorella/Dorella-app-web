@@ -76,7 +76,9 @@ export default function TiendaProducto({ catalogo, slug, theme, producto, onOpen
           <span className="my-6 block h-px w-14" style={{ background: theme.accent }} />
           {producto.material && <p className="text-sm text-stone-500"><span className="font-medium text-stone-700">Material:</span> {producto.material}</p>}
           {producto.descripcion && <p className="mt-4 whitespace-pre-line text-[15px] font-light leading-relaxed text-stone-600">{producto.descripcion}</p>}
-          {wa ? (
+          {producto.agotado ? (
+            <p data-testid="tienda-agotado" className="mt-8 text-sm font-semibold uppercase tracking-[0.16em] text-stone-500">Agotado</p>
+          ) : wa ? (
             <a href={wa} target="_blank" rel="noopener noreferrer" data-testid="tienda-whatsapp" className={`mt-8 inline-flex min-h-[52px] w-full items-center justify-center gap-2 px-8 text-[12px] font-semibold uppercase tracking-[0.16em] transition-opacity hover:opacity-90 sm:w-auto ${theme.radius}`} style={{ background: theme.primary, color: theme.onPrimary }}><MessageCircle size={16} /> Consultar por WhatsApp</a>
           ) : <p className="mt-8 text-sm text-stone-400">Para más información, contacta directamente a {c.negocio}.</p>}
           <Link prefetch={false} href={tiendaHref(slug)} onClick={(e) => link(e, onHome)} className="mt-6 block w-fit text-sm text-stone-500 underline underline-offset-4 hover:text-stone-900">← Seguir viendo la tienda</Link>

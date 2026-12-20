@@ -16,9 +16,20 @@ interface DbProduct {
   imagenes: unknown;
   material: string | null;
   stock: number;
+  /** Unidades retenidas por pedidos abiertos: no se pueden vender. */
+  stockReservado?: number;
   isFeatured: boolean;
   tags: string[];
   category: { id: string; nombre: string; slug: string };
+}
+
+/**
+ * Unidades que el cliente realmente puede comprar: stock físico menos lo reservado por pedidos abiertos.
+ * Es la misma regla con la que el servidor acepta o rechaza el pedido (prepareOrderItems), así la tienda
+ * no muestra "3 disponibles" cuando las 3 ya están apartadas.
+ */
+export function availableForSale(stock: number, stockReservado = 0): number {
+  return Math.max(0, stock - stockReservado);
 }
 
 export function formatProductForTier(product: DbProduct, tier: Tier | null) {
@@ -37,7 +48,7 @@ export function formatProductForTier(product: DbProduct, tier: Tier | null) {
     precioOriginal,
     imagenes: product.imagenes as string[],
     material: product.material,
-    stock: product.stock,
+    stock: availableForSale(product.stock, product.stockReservado),
     isFeatured: product.isFeatured,
     tags: product.tags,
     categoria: product.category,

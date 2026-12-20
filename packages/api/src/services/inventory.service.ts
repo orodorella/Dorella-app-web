@@ -76,7 +76,8 @@ export async function getProducts(
   }
 
   if (filters.soloDisponibles) {
-    where.stock = { gt: 0 };
+    // Disponible = stock por encima de lo reservado (no solo stock > 0).
+    where.stock = { gt: prisma.product.fields.stockReservado };
   }
 
   const [products, total] = await Promise.all([
@@ -144,6 +145,44 @@ export async function checkStock(productId: string, cantidad: number) {
   }
 
   return { available: true as const, disponible };
+}
+
+/**
+ * Disponibilidad actual de varios productos (para revalidar el carrito guardado en el navegador).
+ * Un producto oculto o inexistente vuelve con `activo: false` y 0 disponibles.
+ */
+export async function getAvailability(ids: string[]) {
+  const unique = [...new Set(ids)];
+  const rows = await prisma.product.findMany({
+    where: { id: { in: unique } },
+    select: { id: true, isActive: true, stock: true, stockReservado: true },
+  });
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return unique.map((id) => {
+    const p = byId.get(id);
+    const activo = Boolean(p?.isActive);
+    return { id, activo, disponible: p && activo ? Math.max(0, p.stock - p.stockReservado) : 0 };
+  });
+}
+
+/** Pedidos con reserva activa sobre un producto: explican por qué no se puede bajar el stock más. */
+export async function getReservingOrders(productId: string, db: TxClient = prisma) {
+  const items = await db.orderItem.findMany({
+    where: { productId, order: { inventoryReservation: { status: 'active' } } },
+    select: { cantidad: true, order: { select: { orderNumber: true, inventoryReservation: { select: { expiresAt: true } } } } },
+    orderBy: { order: { createdAt: 'asc' } },
+  });
+  return items.map((i) => ({
+    orderNumber: i.order.orderNumber,
+    cantidad: i.cantidad,
+    expiresAt: i.order.inventoryReservation?.expiresAt?.toISOString() ?? null,
+  }));
+}
+
+function describeReservingOrders(orders: Array<{ orderNumber: string; cantidad: number }>): string {
+  if (orders.length === 0) return '';
+  const list = orders.slice(0, 5).map((o) => `${o.orderNumber} (${o.cantidad})`).join(', ');
+  return ` Pedidos que las reservan: ${list}${orders.length > 5 ? ` y ${orders.length - 5} más` : ''}. Para venderlas en otra parte, cancela esos pedidos; o usa "Agotar" para dejar 0 disponibles.`;
 }
 
 type TxClient = Omit<PrismaClient, '$connect' | '$disconnect' | '$on' | '$transaction' | '$use' | '$extends'>;
@@ -399,14 +438,17 @@ export class StockAdjustError extends Error {
  * debajo de lo reservado, y deja trazabilidad (movimiento 'ajuste' + auditoría) con el valor anterior.
  * No toca los lotes de costo: la diferencia se ve en el inventario valorizado (sin valorar / excede).
  */
-export async function adjustStock(id: string, stock: number, actorId?: string) {
+export async function adjustStock(id: string, target: number | 'reservado', actorId?: string) {
   return prisma.$transaction(async (tx) => {
     const rows = await tx.$queryRaw<Array<{ id: string; stock: number; reservado: number }>>`
       SELECT id, stock, stock_reservado AS reservado FROM products WHERE id = ${id}::uuid FOR UPDATE`;
     const current = rows[0];
     if (!current) return null;
+    // 'reservado' = agotar: se resuelve bajo el bloqueo para no competir con una reserva simultánea.
+    const stock = target === 'reservado' ? current.reservado : target;
     if (stock < current.reservado) {
-      throw new StockAdjustError('STOCK_BELOW_RESERVED', `No puedes dejar el stock en ${stock}: hay ${current.reservado} unidades reservadas por pedidos`);
+      const pedidos = await getReservingOrders(id, tx);
+      throw new StockAdjustError('STOCK_BELOW_RESERVED', `No puedes dejar el stock en ${stock}: hay ${current.reservado} unidades reservadas por pedidos abiertos.${describeReservingOrders(pedidos)}`);
     }
     const updated = await tx.product.update({ where: { id }, data: { stock } });
     if (stock !== current.stock) {
@@ -419,6 +461,18 @@ export async function adjustStock(id: string, stock: number, actorId?: string) {
     }
     return updated;
   });
+}
+
+/**
+ * "Agotar": deja 0 unidades disponibles para la venta. El stock queda igual a lo reservado (no puede ser
+ * menor: esas unidades ya están comprometidas con pedidos abiertos). Si esos pedidos se cancelan o vencen,
+ * hay que volver a agotar; si se pagan, el stock baja solo a 0.
+ */
+export async function markSoldOut(id: string, actorId?: string) {
+  const product = await adjustStock(id, 'reservado', actorId);
+  if (!product) return null;
+  const pedidos = await getReservingOrders(id);
+  return { id: product.id, stock: product.stock, stockReservado: product.stockReservado, disponible: 0, pedidos };
 }
 
 export async function setProductVisibility(

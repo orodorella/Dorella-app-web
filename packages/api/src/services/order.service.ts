@@ -73,7 +73,7 @@ async function prepareOrderItems(
 
   const orderItems = items.map((item) => {
     const product = productMap.get(item.productId);
-    if (!product) throw new OrderError('PRODUCT_NOT_FOUND', `Producto ${item.productId} no encontrado`);
+    if (!product) throw new OrderError('PRODUCT_NOT_FOUND', 'Uno de los productos ya no está disponible (se ocultó o se retiró de la tienda). Quítalo del carrito e intenta de nuevo.');
     const disponible = product.stock - product.stockReservado;
     if (disponible < item.cantidad) {
       throw new OrderError('INSUFFICIENT_STOCK', `No se pudo crear el pedido: ${product.nombre} (${product.sku}). Solicitadas: ${item.cantidad}; disponibles: ${disponible} (stock ${product.stock} − reservadas ${product.stockReservado}). Actualiza la cantidad e intenta de nuevo.`);

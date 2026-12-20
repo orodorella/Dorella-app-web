@@ -415,6 +415,8 @@ type Num = Prisma.Decimal | number | string;
 type PublicRow = {
   productId: string;
   precioPersonalizado: Num | null;
+  /** Sin unidades vendibles (stock − reservado ≤ 0). Solo se publica este booleano, nunca el stock. */
+  agotado: boolean;
   product: { id: string; nombre: string; descripcion: string | null; imagenes: Prisma.JsonValue; material: string | null; precioBase: Num; categoryId: string | null; category: { nombre: string } | null };
 };
 
@@ -423,8 +425,8 @@ type PublicRow = {
  * consultas encadenadas). Mismo filtro y mismo orden; `productId` acota a una sola ficha.
  */
 async function publicRows(catalogoId: string, productId?: string): Promise<PublicRow[]> {
-  const rows = await prisma.$queryRaw<Array<{ product_id: string; precio_personalizado: Num | null; nombre: string; descripcion: string | null; imagenes: Prisma.JsonValue; material: string | null; precio_base: Num; category_id: string | null; categoria: string | null }>>`
-    SELECT cp.product_id, cp.precio_personalizado, p.nombre, p.descripcion, p.imagenes, p.material, p.precio_base, p.category_id, c.nombre AS categoria
+  const rows = await prisma.$queryRaw<Array<{ product_id: string; precio_personalizado: Num | null; agotado: boolean; nombre: string; descripcion: string | null; imagenes: Prisma.JsonValue; material: string | null; precio_base: Num; category_id: string | null; categoria: string | null }>>`
+    SELECT cp.product_id, cp.precio_personalizado, (p.stock - p.stock_reservado) <= 0 AS agotado, p.nombre, p.descripcion, p.imagenes, p.material, p.precio_base, p.category_id, c.nombre AS categoria
     FROM catalogo_productos cp
     JOIN products p ON p.id = cp.product_id
     LEFT JOIN categories c ON c.id = p.category_id
@@ -434,17 +436,18 @@ async function publicRows(catalogoId: string, productId?: string): Promise<Publi
   return rows.map((r) => ({
     productId: r.product_id,
     precioPersonalizado: r.precio_personalizado,
+    agotado: Boolean(r.agotado),
     product: { id: r.product_id, nombre: r.nombre, descripcion: r.descripcion, imagenes: r.imagenes, material: r.material, precioBase: r.precio_base, categoryId: r.category_id, category: r.categoria == null ? null : { nombre: r.categoria } },
   }));
 }
 
-/** Lista blanca: nunca precioBase, sku, stock, reglas ni datos del propietario. */
+/** Lista blanca: nunca precioBase, sku, stock, reglas ni datos del propietario (solo si está agotado). */
 function publicProduct(cp: PublicRow, catalogoId: string, config: CatalogConfig, rules: PriceRule[]) {
   const imagenes = Array.isArray(cp.product.imagenes) ? (cp.product.imagenes as string[]) : [];
   const precio = config.mostrar_precios
     ? resolveCatalogPrice({ catalogoId, productId: cp.productId, categoryId: cp.product.categoryId, basePrice: calculatePrice(Number(cp.product.precioBase), 'detal'), rules, legacyFixed: cp.precioPersonalizado == null ? null : Number(cp.precioPersonalizado), legacyEnabled: config.modo_precios === 'personalizado' }).precio
     : null;
-  return { id: cp.product.id, nombre: cp.product.nombre, descripcion: cp.product.descripcion, imagen: imagenes[0] ?? null, imagenes, material: cp.product.material, categoria: cp.product.category?.nombre ?? null, precio };
+  return { id: cp.product.id, nombre: cp.product.nombre, descripcion: cp.product.descripcion, imagen: imagenes[0] ?? null, imagenes, material: cp.product.material, categoria: cp.product.category?.nombre ?? null, precio, agotado: cp.agotado };
 }
 
 export async function getCatalogoPublico(slug: string) {
